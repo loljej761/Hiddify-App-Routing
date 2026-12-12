@@ -33,7 +33,13 @@ VIAddVersionKey "LegalCopyright" "Hiddify project contributors"
 
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_LICENSE "${PAYLOAD}\LICENSE-Hiddify.txt"
+!define MUI_PAGE_CUSTOMFUNCTION_LEAVE CheckDirectory
+!insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
+!define MUI_FINISHPAGE_SHOWREADME
+!define MUI_FINISHPAGE_SHOWREADME_TEXT "$(DesktopShortcut)"
+!define MUI_FINISHPAGE_SHOWREADME_NOTCHECKED
+!define MUI_FINISHPAGE_SHOWREADME_FUNCTION CreateDesktopShortcut
 !insertmacro MUI_PAGE_FINISH
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
@@ -46,6 +52,48 @@ LangString CloseHiddify ${LANG_ENGLISH} "Exit Hiddify through the system tray, t
 LangString CloseHiddify ${LANG_RUSSIAN} "Полностью выйдите из Hiddify через трей и запустите установщик снова."
 LangString ServiceError ${LANG_ENGLISH} "The VPN service could not be removed. Close Hiddify or restart Windows and try again."
 LangString ServiceError ${LANG_RUSSIAN} "Не удалось удалить службу VPN. Закройте Hiddify или перезагрузите Windows и повторите попытку."
+
+LangString MoveInstall ${LANG_ENGLISH} "To change the installation folder, uninstall the previous version first. Back up your profiles before uninstalling."
+LangString MoveInstall ${LANG_RUSSIAN} "Чтобы сменить папку, сначала удалите прежнюю версию. Перед удалением сохраните резервную копию профилей."
+LangString UseEmptyDir ${LANG_ENGLISH} "Select an empty folder or create a new folder for Hiddify App Routing."
+LangString UseEmptyDir ${LANG_RUSSIAN} "Выберите пустую папку или создайте новую для Hiddify App Routing."
+
+LangString DesktopShortcut ${LANG_ENGLISH} "Create a desktop shortcut"
+LangString DesktopShortcut ${LANG_RUSSIAN} "Создать ярлык на рабочем столе"
+
+Function CreateDesktopShortcut
+  SetShellVarContext all
+  IfFileExists "$DESKTOP\Hiddify App Routing.lnk" done
+  ClearErrors
+  SetOutPath "$INSTDIR"
+  CreateShortcut "$DESKTOP\Hiddify App Routing.lnk" "$INSTDIR\Hiddify.exe"
+  ${IfNot} ${Errors}
+    WriteRegDWORD HKLM "${UNINSTALL_KEY}" "DesktopShortcut" 1
+  ${EndIf}
+  done:
+FunctionEnd
+
+Function CheckDirectory
+  ReadRegStr $0 HKLM "${UNINSTALL_KEY}" "InstallLocation"
+  ${If} $0 == $INSTDIR
+    Return
+  ${EndIf}
+  ${If} $0 != ""
+    MessageBox MB_ICONSTOP "$(MoveInstall)" /SD IDOK
+    Abort
+  ${EndIf}
+  FindFirst $1 $2 "$INSTDIR\*"
+  ${DoWhile} $2 != ""
+    ${If} $2 != "."
+    ${AndIf} $2 != ".."
+      FindClose $1
+      MessageBox MB_ICONSTOP "$(UseEmptyDir)" /SD IDOK
+      Abort
+    ${EndIf}
+    FindNext $1 $2
+  ${Loop}
+  FindClose $1
+FunctionEnd
 
 !macro StopOwnedService
   ReadRegStr $0 HKLM "${SERVICE_KEY}" "ImagePath"
@@ -83,6 +131,7 @@ Function .onInit
 FunctionEnd
 
 Section "Application"
+  Call CheckDirectory
   !insertmacro StopOwnedService
   SetOutPath "$INSTDIR"
   File /r "${PAYLOAD}\*"
@@ -118,6 +167,10 @@ Section "Uninstall"
   Delete "$INSTDIR\Uninstall.exe"
   RMDir "$INSTDIR"
   SetShellVarContext all
+  ReadRegDWORD $0 HKLM "${UNINSTALL_KEY}" "DesktopShortcut"
+  ${If} $0 == 1
+    Delete "$DESKTOP\Hiddify App Routing.lnk"
+  ${EndIf}
   Delete "$SMPROGRAMS\Hiddify App Routing\Hiddify App Routing.lnk"
   RMDir "$SMPROGRAMS\Hiddify App Routing"
   DeleteRegKey HKLM "${UNINSTALL_KEY}"
