@@ -203,28 +203,43 @@ class WindowsAppRouting {
   static bool routeChanged(Map<String, dynamic> before, Map<String, dynamic> after) {
     Set<String>? selected(Map<String, dynamic> json) {
       final rules = (RouteRule()..mergeFromProto3Json(json)).rules;
-      if (!rules.any((rule) => rule.name.startsWith('Windows · '))) return null;
+      bool desktop(Rule rule) => rule.name.startsWith('Windows · ') || rule.name.startsWith('macOS · ');
+      if (!rules.any(desktop)) return null;
       return {
         for (final rule in rules)
           // Unlike the UI search, sing-box compares executable basenames exactly.
-          if (rule.name.startsWith('Windows · ')) jsonEncode(rule.toProto3Json()),
+          if (desktop(rule)) jsonEncode(rule.toProto3Json()),
       };
     }
 
     return !setEquals(selected(before), selected(after));
   }
 
-  List<Rule> effectiveRules(List<Rule> usualRules, {bool podkop = false}) {
+  List<Rule> effectiveRules(List<Rule> usualRules, {bool podkop = false, bool macOS = false}) {
     if (mode == WindowsAppRoutingMode.standard) return usualRules;
 
     final rules = [
       for (final rule in usualRules)
         if (rule.enabled && (rule.name == 'builtin:bypassLan' || rule.outbound == Outbound.block)) rule.deepCopy(),
-      if (excluding)
+      if (macOS && selected.isNotEmpty)
+        Rule(
+          name: "macOS · apps",
+          enabled: true,
+          outbound: excluding ? Outbound.direct : Outbound.proxy,
+          processPaths: selected,
+        ),
+      if (macOS && targets.isNotEmpty)
+        Rule(
+          name: "macOS · sites",
+          enabled: true,
+          outbound: excluding ? Outbound.direct : Outbound.proxy,
+          domainSuffixes: targets,
+        ),
+      if (!macOS && excluding)
         Rule(name: 'Windows · exceptions', enabled: true, outbound: Outbound.direct, processNames: targets)
-      else if (bySite)
+      else if (!macOS && bySite)
         Rule(name: 'Windows · sites', enabled: true, outbound: Outbound.proxy, domainSuffixes: targets),
-      if (isSelective && selected.isNotEmpty)
+      if (!macOS && isSelective && selected.isNotEmpty)
         Rule(name: _proxyRuleName, enabled: true, outbound: Outbound.proxy, processNames: selected),
       if (podkop && !excluding)
         Rule(name: RouterDns.ruleName, enabled: true, outbound: Outbound.direct, ipCidrs: ['198.18.0.0/15']),

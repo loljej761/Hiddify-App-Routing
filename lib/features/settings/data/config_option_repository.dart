@@ -8,6 +8,7 @@ import 'package:hiddify/core/model/region.dart';
 import 'package:hiddify/core/utils/exception_handler.dart';
 import 'package:hiddify/core/utils/json_converters.dart';
 import 'package:hiddify/core/utils/preferences_utils.dart';
+import 'package:hiddify/features/app_based_routing/model/mac_routing.dart';
 import 'package:hiddify/features/app_based_routing/model/windows_app_routing.dart';
 import 'package:hiddify/features/crash_report/notifier/trace_session_notifier.dart';
 import 'package:hiddify/features/log/model/log_level.dart';
@@ -604,36 +605,46 @@ abstract class ConfigOptions {
 
     final mode = ref.watch(serviceMode);
     final usualRules = ref.watch(rulesNotifierProvider);
-    final windowsRouting = defaultTargetPlatform == TargetPlatform.windows && mode == ServiceMode.tun
-        ? ref.watch(WindowsAppRouting.preferences)
-        : const WindowsAppRouting();
+    final mac = defaultTargetPlatform == TargetPlatform.macOS && mode == ServiceMode.tun
+        ? ref.watch(MacRouting.preferences)
+        : null;
+    final windowsRouting = mac != null
+        ? mac.route
+        : (defaultTargetPlatform == TargetPlatform.windows && mode == ServiceMode.tun
+              ? ref.watch(WindowsAppRouting.preferences)
+              : const WindowsAppRouting());
     final windows = defaultTargetPlatform == TargetPlatform.windows;
     final gaming = windows && ref.watch(tools.game);
     final blockTrackers = windows && ref.watch(tools.privacy);
-    final podkop = (windowsRouting.bySite || windowsRouting.isSelective) && ref.watch(tools.podkop);
-    final routingRules = windowsRouting.effectiveRules([
-      if (blockTrackers)
-        Rule(
-          enabled: true,
-          name: 'Windows · trackers',
-          outbound: Outbound.block,
-          domainSuffixes: [
-            'google-analytics.com',
-            'googletagmanager.com',
-            'doubleclick.net',
-            'app-measurement.com',
-            'mc.yandex.ru',
-            'clarity.ms',
-            'hotjar.com',
-            'segment.io',
-            'adjust.com',
-            'appsflyer.com',
-            'scorecardresearch.com',
-          ],
-        ),
-      for (final r in usualRules)
-        if (blockTrackers) (r.deepCopy()..listOrder = r.listOrder + 1) else r,
-    ], podkop: podkop);
+    final podkop =
+        (windowsRouting.bySite || windowsRouting.isSelective) && (mac != null ? mac.podkop : ref.watch(tools.podkop));
+    final routingRules = windowsRouting.effectiveRules(
+      [
+        if (blockTrackers)
+          Rule(
+            enabled: true,
+            name: 'Windows · trackers',
+            outbound: Outbound.block,
+            domainSuffixes: [
+              'google-analytics.com',
+              'googletagmanager.com',
+              'doubleclick.net',
+              'app-measurement.com',
+              'mc.yandex.ru',
+              'clarity.ms',
+              'hotjar.com',
+              'segment.io',
+              'adjust.com',
+              'appsflyer.com',
+              'scorecardresearch.com',
+            ],
+          ),
+        for (final r in usualRules)
+          if (blockTrackers) (r.deepCopy()..listOrder = r.listOrder + 1) else r,
+      ],
+      podkop: podkop,
+      macOS: mac != null,
+    );
     final level = ref.watch(logLevel);
     // a trace session's end goes with trace only: the session starts before the level changes and
     // ends after it changes back, so each is one change of these options, one reconnect

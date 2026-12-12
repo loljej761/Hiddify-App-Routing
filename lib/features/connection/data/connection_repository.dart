@@ -328,7 +328,7 @@ class ConnectionRepositoryImpl with ExceptionHandler, InfraLogger implements Con
     final before = _configOptionsSnapshot;
     return applyConfigOption(activeProfile).flatMap((_) {
       final after = _configOptionsSnapshot;
-      if (singbox.core is CoreInterfaceDesktopTun &&
+      if ((singbox.core is CoreInterfaceDesktopTun || singbox.core is CoreInterfaceMacOS) &&
           before != null &&
           after != null &&
           _serviceMode(before) != _serviceMode(after)) {
@@ -339,7 +339,7 @@ class ConnectionRepositoryImpl with ExceptionHandler, InfraLogger implements Con
       // A VPN hot reload keeps established flows on their previous outbound.
       // Route changes in Favorites need those flows to reconnect through the new rules.
       final appRouteChanged =
-          Platform.isWindows &&
+          (Platform.isWindows || Platform.isMacOS) &&
           before != null &&
           after != null &&
           after.enableTun &&

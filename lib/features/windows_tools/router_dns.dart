@@ -23,7 +23,40 @@ if ($route) {
     return b[0] == 10 || (b[0] == 172 && b[1] >= 16 && b[1] <= 31) || (b[0] == 192 && b[1] == 168);
   }
 
+  static String? macGateway(String routes, String dns) {
+    for (final line in routes.split('\n')) {
+      final fields = line.trim().split(RegExp(r'\s+'));
+      if (fields.length < 4 ||
+          fields[0] != 'default' ||
+          !privateGateway(fields[1]) ||
+          !RegExp(r'^en\d+$').hasMatch(fields[3])) {
+        continue;
+      }
+      for (final resolver in dns.split(RegExp(r'resolver #\d+'))) {
+        if (!resolver.contains('(${fields[3]})')) continue;
+        final servers = RegExp(r'nameserver\[\d+\]\s*:\s*([^\s]+)').allMatches(resolver);
+        if (servers.any((m) => m[1] == fields[1])) return fields[1];
+      }
+      return null;
+    }
+    return null;
+  }
+
   static Future<String?> discover() async {
+    if (Platform.isMacOS) {
+      try {
+        final data = await Future.wait([
+          Process.run('/usr/sbin/netstat', ['-rn', '-f', 'inet']),
+          Process.run('/usr/sbin/scutil', ['--dns']),
+        ]).timeout(const Duration(seconds: 8));
+        if (data.any((r) => r.exitCode != 0)) return null;
+        return macGateway(data.first.stdout as String, data.last.stdout as String);
+      } on ProcessException {
+        return null;
+      } on TimeoutException {
+        return null;
+      }
+    }
     if (!Platform.isWindows) return null;
     final shell = p.join(
       Platform.environment['SystemRoot'] ?? r'C:\Windows',
@@ -51,7 +84,7 @@ if ($route) {
 
   static Future<SingboxConfigOption> resolve(SingboxConfigOption config) async {
     final rules = config.routeRule['rules'];
-    if (!Platform.isWindows ||
+    if ((!Platform.isWindows && !Platform.isMacOS) ||
         !config.enableTun ||
         rules is! List ||
         !rules.whereType<Map>().any((r) => r['name'] == ruleName && r['enabled'] == true)) {

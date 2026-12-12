@@ -5,6 +5,8 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:grpc/grpc.dart';
 import 'package:hiddify/core/model/directories.dart';
+import 'package:hiddify/features/app_based_routing/model/mac_routing.dart';
+import 'package:hiddify/features/windows_tools/router_dns.dart';
 import 'package:hiddify/hiddifycore/core_interface/core_interface.dart';
 import 'package:hiddify/hiddifycore/core_interface/core_interface_desktop.dart';
 import 'package:hiddify/hiddifycore/core_interface/vpn_config_snapshot.dart';
@@ -224,7 +226,8 @@ class CoreInterfaceMacOS extends CoreInterfaceDesktop {
   }
 
   @override
-  Future<void> setOptions(SingboxConfigOption options) async {
+  Future<void> setOptions(SingboxConfigOption requested) async {
+    final options = await RouterDns.resolve(await MacRouting.resolve(requested));
     _options = options;
     // The app core supplies parsing and proxy modes; only the extension may TUN.
     final foreground = options.copyWith(enableTun: false);

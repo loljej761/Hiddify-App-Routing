@@ -5,7 +5,9 @@ import 'package:hiddify/core/app_info/app_info_provider.dart';
 import 'package:hiddify/core/localization/translations.dart';
 import 'package:hiddify/core/router/bottom_sheets/bottom_sheets_notifier.dart';
 import 'package:hiddify/core/widget/desktop_landscape.dart';
+import 'package:hiddify/features/app_based_routing/model/mac_routing.dart';
 import 'package:hiddify/features/app_based_routing/model/windows_app_routing.dart';
+import 'package:hiddify/features/app_based_routing/overview/mac_routing_dialog.dart';
 import 'package:hiddify/features/home/widget/connection_button.dart';
 import 'package:hiddify/features/home/widget/local_proxy_hint.dart';
 import 'package:hiddify/features/profile/notifier/active_profile_notifier.dart';
@@ -49,7 +51,7 @@ class HomePage extends HookConsumerWidget {
               ),
         delay: const ActiveProxyDelayIndicator(),
         footer: const ActiveProxyFooter(),
-        routing: PlatformUtils.isWindows ? const _WindowsRoutingShortcut() : null,
+        routing: const _DesktopRoutingShortcut(),
         settings: Card(
           child: ListTile(
             leading: const DesktopGlyph(Icons.tune_rounded),
@@ -266,16 +268,19 @@ class HomePage extends HookConsumerWidget {
   }
 }
 
-class _WindowsRoutingShortcut extends ConsumerWidget {
-  const _WindowsRoutingShortcut();
+class _DesktopRoutingShortcut extends ConsumerWidget {
+  const _DesktopRoutingShortcut();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final tun = ref.watch(ConfigOptions.serviceMode) == ServiceMode.tun;
-    final routing = ref.watch(WindowsAppRouting.preferences);
+    final mac = PlatformUtils.isMacOS ? ref.watch(MacRouting.preferences) : null;
+    final routing = mac != null ? mac.route : ref.watch(WindowsAppRouting.preferences);
 
     final ru = Localizations.localeOf(context).languageCode == 'ru';
-    final apps = routing.combined
+    final apps = mac != null
+        ? [...mac.apps.map((app) => app.split("/").last), ...mac.sites]
+        : routing.combined
         ? [...routing.selected, ...routing.sites]
         : routing.isSelective
         ? routing.selected
@@ -301,7 +306,7 @@ class _WindowsRoutingShortcut extends ConsumerWidget {
           title: Text(ru ? 'Панель VPN' : 'VPN controls'),
           subtitle: Text(!tun || !routing.custom ? (ru ? 'Программы и сайты' : 'Apps and sites') : label),
           trailing: const Icon(Icons.chevron_right_rounded),
-          onTap: () => showWindowsPanel(context),
+          onTap: () => PlatformUtils.isMacOS ? showMacRouting(context) : showWindowsPanel(context),
         ),
       ),
     );
