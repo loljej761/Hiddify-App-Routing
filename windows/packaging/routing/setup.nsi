@@ -17,7 +17,7 @@ RequestExecutionLevel admin
 SetCompressor /SOLID lzma
 ShowInstDetails show
 ShowUninstDetails show
-VIProductVersion "5.9.15.11"
+VIProductVersion "5.9.15.12"
 VIAddVersionKey "ProductName" "${NAME}"
 VIAddVersionKey "FileDescription" "Hiddify App Routing Setup"
 VIAddVersionKey "FileVersion" "${VERSION}"
