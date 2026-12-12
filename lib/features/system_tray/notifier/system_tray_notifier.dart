@@ -123,7 +123,10 @@ class SystemTrayNotifier extends _$SystemTrayNotifier with TrayListener, AppLogg
 
   Menu _trayMenu(ConnectionStatus connection, ServiceMode serviceMode, Translations t) => Menu(
     items: [
-      if (PlatformUtils.isLinux) ...[MenuItem(key: 'dashboard', label: t.common.dashboard), MenuItem.separator()],
+      if (PlatformUtils.isLinux || PlatformUtils.isWindows) ...[
+        MenuItem(key: 'dashboard', label: t.common.dashboard),
+        MenuItem.separator(),
+      ],
       MenuItem(
         key: 'connection',
         label: switch (connection) {

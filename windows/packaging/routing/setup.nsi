@@ -4,7 +4,7 @@
 !include "x64.nsh"
 
 !define NAME "Hiddify App Routing"
-!define VERSION "5.9.15-r9"
+!define VERSION "5.9.15-r11"
 !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\HiddifyAppRouting"
 !define RUN_KEY "Software\Microsoft\Windows\CurrentVersion\Run"
 !define STARTUP_APPROVED "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"
@@ -17,7 +17,7 @@ RequestExecutionLevel admin
 SetCompressor /SOLID lzma
 ShowInstDetails show
 ShowUninstDetails show
-VIProductVersion "5.9.15.9"
+VIProductVersion "5.9.15.11"
 VIAddVersionKey "ProductName" "${NAME}"
 VIAddVersionKey "FileDescription" "Hiddify App Routing Setup"
 VIAddVersionKey "FileVersion" "${VERSION}"
@@ -48,8 +48,8 @@ VIAddVersionKey "LegalCopyright" "Hiddify project contributors"
 
 LangString NeedX64 ${LANG_ENGLISH} "This installer requires 64-bit Windows."
 LangString NeedX64 ${LANG_RUSSIAN} "Требуется 64-разрядная Windows."
-LangString CloseHiddify ${LANG_ENGLISH} "Exit Hiddify through the system tray, then run this installer again."
-LangString CloseHiddify ${LANG_RUSSIAN} "Полностью выйдите из Hiddify через трей и запустите установщик снова."
+LangString CloseHiddify ${LANG_ENGLISH} "Exit Hiddify through the system tray, then choose Retry."
+LangString CloseHiddify ${LANG_RUSSIAN} "Полностью выйдите из Hiddify через трей и нажмите «Повторить»."
 LangString ServiceError ${LANG_ENGLISH} "The VPN service could not be removed. Close Hiddify or restart Windows and try again."
 LangString ServiceError ${LANG_RUSSIAN} "Не удалось удалить службу VPN. Закройте Hiddify или перезагрузите Windows и повторите попытку."
 
@@ -108,9 +108,10 @@ FunctionEnd
 !macroend
 
 !macro CheckAppClosed
+  retry_close:
   FindWindow $0 "FLUTTER_RUNNER_WIN32_WINDOW" "Hiddify"
   ${If} $0 != 0
-    MessageBox MB_ICONSTOP "$(CloseHiddify)" /SD IDOK
+    MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(CloseHiddify)" /SD IDCANCEL IDRETRY retry_close
     Abort
   ${EndIf}
 !macroend

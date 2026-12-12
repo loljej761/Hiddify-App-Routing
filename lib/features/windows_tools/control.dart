@@ -16,6 +16,11 @@ import 'package:hiddify/singbox/model/singbox_config_enum.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:window_manager/window_manager.dart';
 
+final keyPair = PreferencesNotifier.create<String, String>(
+  'windows-shortcuts',
+  'KM',
+  validator: (v) => RegExp(r'^[A-Z]{2}$').hasMatch(v) && v[0] != v[1],
+);
 final accent = PreferencesNotifier.create<int, int>('windows-accent', 0xff087f7a);
 final game = PreferencesNotifier.create<bool, bool>('windows-game', false);
 final autoBackup = PreferencesNotifier.create<bool, bool>('windows-backup', false);
@@ -101,6 +106,8 @@ class WindowsControl {
   bool scanning = false;
   bool closed = false;
   bool tried = false;
+  String? lastServer;
+  DateTime? retryAt;
   final lastApps = <String>{};
   String? lastWifi;
   Rect? bounds;
@@ -181,13 +188,27 @@ class WindowsControl {
         await ref.read(connectionNotifierProvider.notifier).toggleConnection();
       } else if (status != null && status.isRunning && (ref.read(game) || ref.read(autoBackup))) {
         final group = ref.read(proxiesOverviewNotifierProvider).valueOrNull;
-        if (group == null || !group.selectable || group.selected == lowestGroupTag || tried) return;
+        if (group == null || !group.selectable) return;
+        if (group.selected != lastServer) {
+          lastServer = group.selected;
+          tried = false;
+          retryAt = null;
+        }
+        if (group.selected == lowestGroupTag ||
+            (tried && retryAt == null) ||
+            (retryAt?.isAfter(DateTime.now()) ?? false)) {
+          return;
+        }
         final selected = group.items.where((item) => item.tag == group.selected).firstOrNull;
         final failed =
-            selected != null && (selected.urlTestDelay < 0 || selected.error.isNotEmpty) && !selected.isGroup;
+            selected != null &&
+            (selected.urlTestDelay < 0 || selected.urlTestDelay >= 65000 || selected.error.isNotEmpty) &&
+            !selected.isGroup;
         if ((ref.read(game) || failed) && group.items.any((item) => item.tag == lowestGroupTag)) {
           tried = true;
+          retryAt = DateTime.now().add(const Duration(minutes: 1));
           final result = await ref.read(proxyRepositoryProvider).selectProxy(group.tag, lowestGroupTag).run();
+          if (result.isRight()) retryAt = null;
           if (!closed && result.isLeft()) {
             ref.read(notice.notifier).state = 'Ядро не смогло выбрать сервер с низкой задержкой.';
           }

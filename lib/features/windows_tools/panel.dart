@@ -1,12 +1,14 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hiddify/core/widget/desktop_landscape.dart';
 import 'package:hiddify/features/app_based_routing/model/windows_app_routing.dart';
 import 'package:hiddify/features/app_based_routing/overview/windows_app_picker.dart';
+import 'package:hiddify/features/common/general_pref_tiles.dart';
 import 'package:hiddify/features/connection/notifier/connection_notifier.dart';
 import 'package:hiddify/features/proxy/active/active_proxy_notifier.dart';
 import 'package:hiddify/features/proxy/active/ip_widget.dart';
@@ -15,8 +17,10 @@ import 'package:hiddify/features/route_rules/notifier/rules_notifier.dart';
 import 'package:hiddify/features/settings/data/config_option_repository.dart';
 import 'package:hiddify/features/stats/notifier/stats_notifier.dart';
 import 'package:hiddify/features/windows_tools/control.dart';
+import 'package:hiddify/features/windows_tools/maintenance.dart';
 import 'package:hiddify/features/windows_tools/network.dart';
 import 'package:hiddify/features/windows_tools/ports.dart';
+import 'package:hiddify/features/windows_tools/updates.dart';
 import 'package:hiddify/singbox/model/singbox_config_enum.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -35,6 +39,14 @@ class ControlLayer extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final small = ref.watch(mini);
+    ref.watch(updateScheduler);
+    final keys = ref.watch(keyPair);
+    SingleActivator binding(int index) => SingleActivator(
+      LogicalKeyboardKey(keys.toLowerCase().codeUnitAt(index)),
+      control: true,
+      shift: true,
+      includeRepeats: false,
+    );
     Future<void> toggle() async {
       if (small && !ref.read(serviceRunningProvider)) {
         await ref.read(windowsControl).compact();
@@ -47,10 +59,7 @@ class ControlLayer extends ConsumerWidget {
 
     void resize() => unawaited(ref.read(windowsControl).compact());
     return CallbackShortcuts(
-      bindings: {
-        const SingleActivator(LogicalKeyboardKey.keyM, control: true, shift: true, includeRepeats: false): resize,
-        const SingleActivator(LogicalKeyboardKey.keyK, control: true, shift: true, includeRepeats: false): toggle,
-      },
+      bindings: {binding(1): resize, binding(0): toggle},
       child: Stack(
         fit: StackFit.expand,
         children: [
@@ -270,7 +279,7 @@ class _WindowsPanel extends ConsumerState<WindowsPanel> {
               children: [
                 Text(
                   sites
-                      ? 'По одному домену в строке, без https://. Правило включает поддомены во всех браузерах. Выбранные программы продолжат работать через VPN.'
+                      ? 'Вставьте домены или ссылки, по одной в строке. Сохранится только домен. Правило включает поддомены во всех браузерах.'
                       : 'По одному точному имени сети в строке. Регистр важен.',
                 ),
                 const SizedBox(height: 12),
@@ -295,12 +304,12 @@ class _WindowsPanel extends ConsumerState<WindowsPanel> {
               onPressed: () {
                 try {
                   final values = sites
-                      ? WindowsAppRouting.domains(text)
+                      ? siteInput(text)
                       : text.split('\n').map((s) => s.trim()).where((s) => s.isNotEmpty).toSet().toList();
                   if (sites && values.isEmpty) throw const FormatException('Введите домен');
                   Navigator.pop(ctx, values);
-                } on FormatException catch (e) {
-                  update(() => error = 'Проверьте ввод · ${e.message}');
+                } on FormatException {
+                  update(() => error = 'Проверьте домен или ссылку');
                 }
               },
               child: const Text('Применить'),
@@ -337,7 +346,6 @@ class _WindowsPanel extends ConsumerState<WindowsPanel> {
     title: Text(title),
     shape: const Border(),
     collapsedShape: const Border(),
-    maintainState: true,
     children: children,
   );
 
@@ -484,8 +492,9 @@ class _WindowsPanel extends ConsumerState<WindowsPanel> {
                     subtitle: end == null ? null : Text('До отключения · ${end.difference(now).inMinutes} мин'),
                     shape: const Border(),
                     collapsedShape: const Border(),
-                    maintainState: true,
                     children: [
+                      const MaintenanceSection(),
+                      const UpdateSection(),
                       section('Серверы и игровой режим', Icons.dns_outlined, [
                         const LocalPorts(),
                         item(
@@ -686,14 +695,12 @@ class _WindowsPanel extends ConsumerState<WindowsPanel> {
                         ),
                         item(
                           'Мини-окно поверх других окон',
-                          'Ctrl + Shift + M',
+                          'Ctrl + Shift + ${ref.watch(keyPair)[1]}',
                           Icons.picture_in_picture_alt,
                           ref.read(windowsControl).compact,
                         ),
-                        const ListTile(
-                          title: Text('Подключить или отключить VPN'),
-                          subtitle: Text('Ctrl + Shift + K · в окне Hiddify'),
-                        ),
+                        const ShortcutTile(),
+                        const ThemeModePrefTile(),
                       ]),
                     ],
                   ),

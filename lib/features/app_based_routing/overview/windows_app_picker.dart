@@ -4,6 +4,8 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:hiddify/features/app_based_routing/data/windows_processes.dart';
 import 'package:hiddify/features/app_based_routing/model/windows_app_routing.dart';
+import 'package:hiddify/features/windows_tools/app_icon.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 typedef WindowsAppSelection = ({String name, List<String> apps});
 
@@ -117,7 +119,8 @@ class _WindowsAppPickerState extends State<WindowsAppPicker> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ProviderScope(child: _dialog(context));
+  Widget _dialog(BuildContext context) {
     final name = title.text.trim();
     final duplicate =
         widget.setNames?.any((key) => key != widget.initialName && key.toLowerCase() == name.toLowerCase()) ?? false;
@@ -191,6 +194,15 @@ class _WindowsAppPickerState extends State<WindowsAppPicker> {
                   ),
                   onChanged: (_) => setState(() {}),
                 ),
+                if (widget.initialName == null)
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      for (final suggestion in [tr('Игры', 'Games'), tr('Работа', 'Work'), tr('Браузер', 'Browser')])
+                        if (!widget.setNames!.contains(suggestion))
+                          ActionChip(label: Text(suggestion), onPressed: () => setState(() => title.text = suggestion)),
+                    ],
+                  ),
               ] else
                 Text(
                   tr(
@@ -293,6 +305,7 @@ class _WindowsAppPickerState extends State<WindowsAppPicker> {
                             key: ValueKey(key),
                             dense: true,
                             contentPadding: const EdgeInsets.symmetric(horizontal: 6),
+                            secondary: AppIcon(app),
                             title: Text(app, maxLines: 1, overflow: TextOverflow.ellipsis),
                             value: selected.containsKey(key),
                             onChanged: (value) => setState(() {
