@@ -15,7 +15,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-const revision = 11;
+const revision = 12;
 const portableName = 'Hiddify-App-Routing-Windows-x64.zip';
 bool get installedBuild => File(p.join(File(Platform.resolvedExecutable).parent.path, 'Uninstall.exe')).existsSync();
 const installerName = 'Hiddify-App-Routing-Setup-x64.exe';
@@ -286,7 +286,7 @@ class _Updates extends ConsumerState<UpdateSection> {
         ),
         ListTile(
           title: const Text('Проверить обновления'),
-          subtitle: Text(installedBuild ? 'Windows x64 · r11' : 'Windows x64 · Portable r11'),
+          subtitle: Text(installedBuild ? 'Windows x64 · r$revision' : 'Windows x64 · Portable r$revision'),
           trailing: const Icon(Icons.refresh),
           onTap: busy
               ? null
