@@ -1,9 +1,15 @@
 name: Desktop builds
 on:
   workflow_dispatch:
+    inputs:
+      platform:
+        description: Desktop target
+        type: choice
+        options: [both, windows, macos]
+        default: both
   push:
     branches: [routing]
-    paths-ignore: ['**.md', 'docs/**']
+    paths-ignore: ['**.md', 'docs/**', '.github/workflows/desktop.yml']
 permissions:
   contents: read
 env:
@@ -11,12 +17,17 @@ env:
   IS_GITHUB_ACTIONS: '1'
 jobs:
   windows:
+    if: inputs.platform != 'macos'
     runs-on: windows-latest
     timeout-minutes: 55
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+      - name: Provide unzip for the Flutter SDK downloader
+        shell: pwsh
+        run: |
+          if (!(Get-Command unzip -ErrorAction SilentlyContinue)) { choco install unzip --no-progress -y }
       - uses: ./.github/actions/setup-flutter
         with:
           platform: windows
@@ -62,6 +73,7 @@ jobs:
           path: out/*.exe
           if-no-files-found: error
   macos:
+    if: inputs.platform != 'windows'
     runs-on: macos-26
     timeout-minutes: 55
     steps:
