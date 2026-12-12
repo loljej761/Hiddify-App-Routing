@@ -90,8 +90,8 @@ jobs:
           export MACOS_DEVELOPER_ID=false
           flutter build macos --release --target lib/main_prod.dart --dart-define="routing_repo=$GITHUB_REPOSITORY" --dart-define="commit=${GITHUB_SHA:0:7}"
           app=build/macos/Build/Products/Release/Hiddify.app
-          lipo -verify_arch arm64 "$app/Contents/MacOS/Hiddify"
-          codesign --verify --deep --strict "$app"
+          lipo "$app/Contents/MacOS/Hiddify" -verify_arch arm64
+          codesign --verify --deep --strict --verbose=2 "$app"
           mkdir -p package out
           ditto "$app" package/Hiddify.app
           cp LICENSE.md README.md package/
