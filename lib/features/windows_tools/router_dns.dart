@@ -82,15 +82,18 @@ if ($route) {
     return null;
   }
 
-  static Future<SingboxConfigOption> resolve(SingboxConfigOption config) async {
+  static Future<SingboxConfigOption> resolve(
+    SingboxConfigOption config, {
+    Future<String?> Function() lookup = discover,
+  }) async {
     final rules = config.routeRule['rules'];
-    if ((!Platform.isWindows && !Platform.isMacOS) ||
-        !config.enableTun ||
-        rules is! List ||
-        !rules.whereType<Map>().any((r) => r['name'] == ruleName && r['enabled'] == true)) {
-      return config;
-    }
-    final gateway = await discover();
+    if (!Platform.isWindows && !Platform.isMacOS) return config;
+    if (!config.enableTun && !(Platform.isMacOS && config.setSystemProxy)) return config;
+    final selected = rules is List && rules.whereType<Map>().any((r) => r['name'] == ruleName && r['enabled'] == true);
+    // Standard and exclusion modes have no direct catch-all or FakeIP rule.
+    // Keep their outbound policy intact while using Podkop for direct lookups.
+    if (!selected && !(Platform.isMacOS && config.macRouterDns)) return config;
+    final gateway = await lookup();
     if (gateway == null) {
       throw StateError(
         'Podkop: не найден роутер с DNS на активном адаптере. Проверьте сеть или отключите режим Podkop в панели VPN.',

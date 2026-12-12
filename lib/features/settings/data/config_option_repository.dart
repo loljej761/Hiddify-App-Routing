@@ -605,7 +605,8 @@ abstract class ConfigOptions {
 
     final mode = ref.watch(serviceMode);
     final usualRules = ref.watch(rulesNotifierProvider);
-    final mac = defaultTargetPlatform == TargetPlatform.macOS && mode == ServiceMode.tun
+    final mac =
+        defaultTargetPlatform == TargetPlatform.macOS && (mode == ServiceMode.tun || mode == ServiceMode.systemProxy)
         ? ref.watch(MacRouting.preferences)
         : null;
     final windowsRouting = mac != null
@@ -617,7 +618,7 @@ abstract class ConfigOptions {
     final gaming = windows && ref.watch(tools.game);
     final blockTrackers = windows && ref.watch(tools.privacy);
     final podkop =
-        (windowsRouting.bySite || windowsRouting.isSelective) && (mac != null ? mac.podkop : ref.watch(tools.podkop));
+        mac?.podkop ?? (windows && (windowsRouting.bySite || windowsRouting.isSelective) && ref.watch(tools.podkop));
     final routingRules = windowsRouting.effectiveRules(
       [
         if (blockTrackers)
@@ -666,6 +667,7 @@ abstract class ConfigOptions {
       ipv6Mode: ref.watch(ipv6Mode),
       remoteDnsAddress: ref.watch(remoteDnsAddress),
       remoteDnsDomainStrategy: ref.watch(remoteDnsDomainStrategy),
+      macRouterDns: mac?.podkop ?? false,
       directDnsAddress: ref.watch(directDnsAddress),
       directDnsDomainStrategy: ref.watch(directDnsDomainStrategy),
       mixedPort: ref.watch(mixedPort),
@@ -677,7 +679,7 @@ abstract class ConfigOptions {
       enableDirectPort: ref.watch(enableDirectPort),
       enableRedirectPort: ref.watch(enableRedirectPort),
       tunImplementation: ref.watch(tunImplementation),
-      mtu: ref.watch(mtu),
+      mtu: mac != null && mode == ServiceMode.tun ? MacRouting.tunnelMtu(ref.watch(mtu)) : ref.watch(mtu),
       strictRoute: ref.watch(strictRoute),
       connectionTestUrl: ref.watch(connectionTestUrl),
       urlTestInterval: gaming ? const Duration(seconds: 60) : ref.watch(urlTestInterval),
@@ -767,7 +769,9 @@ class ConfigOptionRepository with ExceptionHandler, InfraLogger {
         (options) => Either.tryCatch(() {
           final own = options.toJson();
           final merged = ProfileParser.applyProfileOverride(options.toJson(), profileOverride);
-          return SingboxConfigOption.fromJson(keepOwnDnsBehindExtraSecurity(own, merged));
+          return SingboxConfigOption.fromJson(
+            keepOwnDnsBehindExtraSecurity(own, merged),
+          ).copyWith(macRouterDns: options.macRouterDns);
         }, ConfigOptionFailure.unexpected),
       );
 

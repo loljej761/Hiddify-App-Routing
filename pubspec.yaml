@@ -83,6 +83,7 @@ dependencies:
   flutter_displaymode: ^0.6.0
   dio_smart_retry: ^7.0.1
   cupertino_http: ^2.0.1
+  html: ^0.15.5
   dart_mappable: ^4.2.1
   fluentui_system_icons: ^1.1.229
   json_path: ^0.7.1

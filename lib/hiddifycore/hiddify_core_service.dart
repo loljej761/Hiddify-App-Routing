@@ -8,6 +8,7 @@ import 'package:grpc/grpc.dart';
 import 'package:hiddify/core/directories/directories_provider.dart';
 import 'package:hiddify/core/logger/core_logger.dart';
 import 'package:hiddify/core/notification/in_app_notification_controller.dart';
+import 'package:hiddify/features/app_based_routing/model/site_dependencies.dart';
 import 'package:hiddify/features/connection/model/connection_failure.dart';
 import 'package:hiddify/features/log/model/log_level.dart' as config_log_level;
 import 'package:hiddify/features/settings/data/config_option_repository.dart';
@@ -776,6 +777,9 @@ class HiddifyCoreService with InfraLogger {
         // One message becomes one record. The old code split on newlines
         // first, but the engine already sends one line per message, so the
         // split only allocated a list and multiplied the work per burst.
+        if (defaultTargetPlatform == TargetPlatform.macOS && event.message.contains('outbound/direct')) {
+          ref.read(siteDependencies).observe(event.message);
+        }
         coreLogFor(event.type).log(getLogLevel(event.level), event.message);
         return event;
       });

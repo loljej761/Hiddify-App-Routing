@@ -36,6 +36,9 @@ class MacRouting {
     );
   }
 
+  // Replace the inherited jumbo-frame default only for macOS TUN.
+  static int tunnelMtu(int value) => value == 9000 ? 1400 : value;
+
   static bool isBundle(String path) =>
       path.startsWith('/') && path.endsWith('.app') && !path.contains('\x00') && p.posix.normalize(path) == path;
 
@@ -117,7 +120,7 @@ class MacRouting {
   }
 
   static Future<SingboxConfigOption> resolve(SingboxConfigOption options) async {
-    if (!options.enableTun) return options;
+    if (!options.enableTun && !options.setSystemProxy) return options;
     final rules = RouteRule()..mergeFromProto3Json(options.routeRule);
     var changed = false;
     for (final rule in rules.rules) {

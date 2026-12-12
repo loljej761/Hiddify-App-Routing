@@ -6,6 +6,7 @@ import 'package:hiddify/core/localization/translations.dart';
 import 'package:hiddify/core/router/bottom_sheets/bottom_sheets_notifier.dart';
 import 'package:hiddify/core/widget/desktop_landscape.dart';
 import 'package:hiddify/features/app_based_routing/model/mac_routing.dart';
+import 'package:hiddify/features/app_based_routing/model/site_dependencies.dart';
 import 'package:hiddify/features/app_based_routing/model/windows_app_routing.dart';
 import 'package:hiddify/features/app_based_routing/overview/mac_routing_dialog.dart';
 import 'package:hiddify/features/home/widget/connection_button.dart';
@@ -51,12 +52,16 @@ class HomePage extends HookConsumerWidget {
               ),
         delay: const ActiveProxyDelayIndicator(),
         footer: const ActiveProxyFooter(),
-        routing: const _DesktopRoutingShortcut(),
+        routing: const DesktopRoutingShortcut(),
         settings: Card(
           child: ListTile(
             leading: const DesktopGlyph(Icons.tune_rounded),
-            title: Text(t.pages.home.quickSettings),
-            subtitle: Text(ru ? 'Параметры подключения' : 'Connection settings'),
+            title: Text(t.pages.home.quickSettings, maxLines: 1, overflow: TextOverflow.ellipsis),
+            subtitle: Text(
+              ru ? 'Параметры подключения' : 'Connection settings',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () => ref.read(bottomSheetsNotifierProvider.notifier).showQuickSettings(),
           ),
@@ -268,12 +273,13 @@ class HomePage extends HookConsumerWidget {
   }
 }
 
-class _DesktopRoutingShortcut extends ConsumerWidget {
-  const _DesktopRoutingShortcut();
+class DesktopRoutingShortcut extends ConsumerWidget {
+  const DesktopRoutingShortcut();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final tun = ref.watch(ConfigOptions.serviceMode) == ServiceMode.tun;
+    final service = ref.watch(ConfigOptions.serviceMode);
+    final supportsRules = service == ServiceMode.tun || (PlatformUtils.isMacOS && service == ServiceMode.systemProxy);
     final mac = PlatformUtils.isMacOS ? ref.watch(MacRouting.preferences) : null;
     final routing = mac != null ? mac.route : ref.watch(WindowsAppRouting.preferences);
 
@@ -285,7 +291,7 @@ class _DesktopRoutingShortcut extends ConsumerWidget {
         : routing.isSelective
         ? routing.selected
         : routing.targets;
-    final label = !routing.custom || !tun
+    final label = !routing.custom || !supportsRules
         ? (ru ? 'Настроить VPN' : 'VPN controls')
         : routing.combined
         ? (ru
@@ -298,14 +304,27 @@ class _DesktopRoutingShortcut extends ConsumerWidget {
         : apps.isEmpty
         ? (ru ? 'Выберите приложения для VPN' : 'Choose VPN apps')
         : (ru ? 'Программы · ${apps.length}' : 'Selected apps only · ${apps.length}');
+    final systemProxy = PlatformUtils.isMacOS && service == ServiceMode.systemProxy;
+    final count = systemProxy && mac?.mode == MacMode.selected ? ref.watch(siteDependencies).sources.length : 0;
+    final title = ru ? 'Панель VPN' : 'VPN controls';
+    final subtitle = !supportsRules || !routing.custom ? (ru ? 'Программы и сайты' : 'Apps and sites') : label;
+    final details = !supportsRules || !routing.custom || apps.isEmpty ? label : apps.join(', ');
     return Card(
       child: Tooltip(
-        message: !tun || !routing.custom || apps.isEmpty ? label : apps.join(', '),
+        message: systemProxy ? "${ru ? 'Системный прокси' : 'System proxy'}\n$details" : details,
         child: ListTile(
-          leading: DesktopGlyph(Icons.alt_route_rounded, active: tun && routing.custom),
-          title: Text(ru ? 'Панель VPN' : 'VPN controls'),
-          subtitle: Text(!tun || !routing.custom ? (ru ? 'Программы и сайты' : 'Apps and sites') : label),
-          trailing: const Icon(Icons.chevron_right_rounded),
+          leading: DesktopGlyph(Icons.alt_route_rounded, active: supportsRules && routing.custom),
+          title: Text(
+            systemProxy ? "$title · ${ru ? 'Прокси' : 'Proxy'}" : title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          subtitle: Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis),
+          trailing: Badge.count(
+            count: count,
+            isLabelVisible: count > 0,
+            child: const Icon(Icons.chevron_right_rounded),
+          ),
           onTap: () => PlatformUtils.isMacOS ? showMacRouting(context) : showWindowsPanel(context),
         ),
       ),

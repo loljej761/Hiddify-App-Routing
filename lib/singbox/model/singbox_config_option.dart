@@ -31,6 +31,8 @@ class SingboxConfigOption with _$SingboxConfigOption {
     required IPv6Mode ipv6Mode,
     required String remoteDnsAddress,
     required DomainStrategy remoteDnsDomainStrategy,
+    // App-only preference. Resolve the physical gateway before calling the core.
+    @JsonKey(includeFromJson: false, includeToJson: false) @Default(false) bool macRouterDns,
     required String directDnsAddress,
     required DomainStrategy directDnsDomainStrategy,
     required int mixedPort,

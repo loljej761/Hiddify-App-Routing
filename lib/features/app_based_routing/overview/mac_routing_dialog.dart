@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:hiddify/features/app_based_routing/model/mac_routing.dart';
+import 'package:hiddify/features/app_based_routing/model/site_dependencies.dart';
 import 'package:hiddify/features/app_based_routing/model/windows_app_routing.dart';
 import 'package:hiddify/features/settings/data/config_option_repository.dart';
 import 'package:hiddify/singbox/model/singbox_config_enum.dart';
@@ -21,9 +22,12 @@ class _MacRoutingDialogState extends ConsumerState<MacRoutingDialog> {
   late final initial = ref.read(MacRouting.preferences);
   late MacMode mode = initial.mode;
   late bool podkop = initial.podkop;
+  late ServiceMode service = ref.read(ConfigOptions.serviceMode);
+  ServiceMode get target => service == ServiceMode.proxy && mode != MacMode.standard ? ServiceMode.tun : service;
   late final apps = initial.apps.toSet();
   late final sites = TextEditingController(text: initial.sites.join('\n'));
   late Future<List<String>> catalog = MacRouting.installed();
+  late bool checkAll = ref.read(checkAllSites);
   String query = '';
   String? error;
   bool busy = false;
@@ -42,6 +46,10 @@ class _MacRoutingDialogState extends ConsumerState<MacRoutingDialog> {
       error = null;
     });
     try {
+      if (target == ServiceMode.systemProxy && !ref.read(ConfigOptions.enableMixedPort)) {
+        error = tr('Включите порт прокси в настройках «Входящие».', 'Enable the proxy port in Inbound settings.');
+        return;
+      }
       final domains = WindowsAppRouting.domains(sites.text);
       if (mode != MacMode.standard && domains.isEmpty && apps.isEmpty) {
         error = tr('Выберите приложение или добавьте сайт.', 'Choose an app or enter a domain.');
@@ -63,10 +71,15 @@ class _MacRoutingDialogState extends ConsumerState<MacRoutingDialog> {
       await ref.read(MacRouting.preferences.notifier).update(next);
       if (!mounted) return;
       if (ref.read(MacRouting.preferences) != next) throw StateError('save');
-      if (mode != MacMode.standard && ref.read(ConfigOptions.serviceMode) != ServiceMode.tun) {
-        await ref.read(ConfigOptions.serviceMode.notifier).update(ServiceMode.tun);
+      if (ref.read(ConfigOptions.serviceMode) != target) {
+        await ref.read(ConfigOptions.serviceMode.notifier).update(target);
         if (!mounted) return;
-        if (ref.read(ConfigOptions.serviceMode) != ServiceMode.tun) throw StateError('tun');
+        if (ref.read(ConfigOptions.serviceMode) != target) throw StateError('service');
+      }
+      if (mode == MacMode.selected && target == ServiceMode.systemProxy) {
+        await ref.read(checkAllSites.notifier).update(checkAll);
+        if (!mounted) return;
+        if (ref.read(checkAllSites) != checkAll) throw StateError('checkAllSites');
       }
       Navigator.of(context).pop();
     } on FormatException catch (e) {
@@ -119,9 +132,70 @@ class _MacRoutingDialogState extends ConsumerState<MacRoutingDialog> {
     },
   );
 
+  Widget recommendations() {
+    final data = ref.watch(siteDependencies);
+    List<String> draft;
+    try {
+      draft = WindowsAppRouting.domains(sites.text);
+    } on FormatException {
+      return const SizedBox.shrink();
+    }
+    final options = data.sources.keys.where((h) => !covered(h, draft) && draft.contains(data.sources[h])).toList()
+      ..sort((a, b) => (data.failures.contains(a) ? 0 : 1).compareTo(data.failures.contains(b) ? 0 : 1));
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          value: checkAll,
+          onChanged: busy ? null : (v) => setState(() => checkAll = v),
+          title: Text(tr('Проверять все сайты в списке VPN', 'Check all sites in the VPN list')),
+          subtitle: Text(
+            tr(
+              'После сохранения и при подключении ищем связанные домены через прокси без cookies.',
+              'Look for related domains through the proxy without cookies on save and connection.',
+            ),
+          ),
+        ),
+        if (checkAll && data.scanning) const LinearProgressIndicator(),
+        if (checkAll && data.unavailable.isNotEmpty)
+          Text("${tr('Не удалось проверить', 'Could not check')} · ${data.unavailable.join(', ')}"),
+        if (checkAll && options.isNotEmpty) ...[
+          Text(tr('Связанные домены', 'Related domains'), style: Theme.of(context).textTheme.titleMedium),
+          Text(
+            tr(
+              'Могут включать аналитику и рекламу. Выберите нужные и сохраните.',
+              'May include ads or analytics. Select the ones you need and save.',
+            ),
+          ),
+          for (final host in options)
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(host),
+              subtitle: Text(
+                [
+                  data.sources[host]!,
+                  if (data.failures.contains(host)) tr('Ошибка напрямую', 'Direct connection failed'),
+                ].join(' · '),
+              ),
+              trailing: IconButton(
+                icon: const Icon(Icons.add),
+                tooltip: tr('Добавить в список', 'Add to list'),
+                onPressed: busy
+                    ? null
+                    : () => setState(() {
+                        sites.text = [sites.text.trim(), host].join('\n');
+                      }),
+              ),
+            ),
+        ],
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final tun = ref.watch(ConfigOptions.serviceMode) == ServiceMode.tun;
+    final systemProxy = target == ServiceMode.systemProxy;
     final active = mode != MacMode.standard;
     return Dialog(
       insetPadding: const EdgeInsets.all(16),
@@ -141,6 +215,19 @@ class _MacRoutingDialogState extends ConsumerState<MacRoutingDialog> {
                   child: ListView(
                     primary: false,
                     children: [
+                      if (ServiceMode.choices.contains(ServiceMode.systemProxy))
+                        SwitchListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: Text(tr('Системный прокси без TUN', 'System proxy without TUN')),
+                          subtitle: Text(
+                            tr(
+                              'Только для программ, использующих прокси macOS. Остальной трафик идёт вне VPN.',
+                              'Only apps using the macOS proxy are covered. Other traffic bypasses the VPN.',
+                            ),
+                          ),
+                          value: systemProxy,
+                          onChanged: (v) => setState(() => service = v ? ServiceMode.systemProxy : ServiceMode.tun),
+                        ),
                       SegmentedButton<MacMode>(
                         showSelectedIcon: false,
                         segments: [
@@ -169,12 +256,13 @@ class _MacRoutingDialogState extends ConsumerState<MacRoutingDialog> {
                           'Selected apps and sites connect directly. Other traffic uses VPN.',
                         ),
                       }),
-                      if (active && !tun)
+                      if (active && service == ServiceMode.proxy)
                         Text(tr('При сохранении включится режим VPN (TUN).', 'Saving switches to VPN (TUN) mode.')),
                       if (active) ...[
                         const SizedBox(height: 16),
                         TextField(
                           controller: sites,
+                          onChanged: (_) => setState(() {}),
                           minLines: 2,
                           maxLines: 4,
                           decoration: InputDecoration(
@@ -187,6 +275,7 @@ class _MacRoutingDialogState extends ConsumerState<MacRoutingDialog> {
                             border: const OutlineInputBorder(),
                           ),
                         ),
+                        if (mode == MacMode.selected && systemProxy) recommendations(),
                         const SizedBox(height: 14),
                         TextField(
                           onChanged: (value) => setState(() => query = value.trim()),
@@ -210,15 +299,15 @@ class _MacRoutingDialogState extends ConsumerState<MacRoutingDialog> {
                           ],
                         ),
                         SizedBox(height: 165, child: appList()),
-                        if (mode == MacMode.selected)
-                          SwitchListTile(
-                            contentPadding: EdgeInsets.zero,
-                            title: Text(tr('Совместимость с Podkop', 'Podkop compatibility')),
-                            subtitle: Text(tr('DNS роутера для прямых соединений', 'Router DNS for direct traffic')),
-                            value: podkop,
-                            onChanged: (v) => setState(() => podkop = v),
-                          ),
                       ],
+                      if (target != ServiceMode.proxy)
+                        SwitchListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: Text(tr('Совместимость с Podkop', 'Podkop compatibility')),
+                          subtitle: Text(tr('DNS роутера для прямых соединений', 'Router DNS for direct traffic')),
+                          value: podkop,
+                          onChanged: (v) => setState(() => podkop = v),
+                        ),
                     ],
                   ),
                 ),

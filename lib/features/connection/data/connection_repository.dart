@@ -319,6 +319,17 @@ class ConnectionRepositoryImpl with ExceptionHandler, InfraLogger implements Con
   static String _serviceMode(SingboxConfigOption options) =>
       options.routerMode ? 'router' : (options.enableTun ? 'vpn' : (options.setSystemProxy ? 'system-proxy' : 'proxy'));
 
+  // sing-box checks log and TUN options before applying a hot reload.
+  @visibleForTesting
+  static bool macRequiresRestart(SingboxConfigOption before, SingboxConfigOption after) =>
+      before.logLevel != after.logLevel ||
+      (after.setSystemProxy && before.macRouterDns != after.macRouterDns) ||
+      (after.enableTun &&
+          (before.mtu != after.mtu ||
+              before.strictRoute != after.strictRoute ||
+              before.tunImplementation != after.tunImplementation ||
+              before.macRouterDns != after.macRouterDns));
+
   /// Windows and Linux: the core runs in this process for proxy modes and in admin_bgservice for
   /// VPN, so a new service mode moves it. A hot reload would only change the core already running
   /// (proxy → VPN removed the system proxy and started no TUN), so the connection is stopped and
@@ -342,9 +353,11 @@ class ConnectionRepositoryImpl with ExceptionHandler, InfraLogger implements Con
           (Platform.isWindows || Platform.isMacOS) &&
           before != null &&
           after != null &&
-          after.enableTun &&
+          (after.enableTun || (Platform.isMacOS && after.setSystemProxy)) &&
           WindowsAppRouting.routeChanged(before.routeRule, after.routeRule);
-      return (appRouteChanged
+      final macRestart =
+          singbox.core is CoreInterfaceMacOS && before != null && after != null && macRequiresRestart(before, after);
+      return (appRouteChanged || macRestart
               ? singbox.restart(path, activeProfile.name, disableMemoryLimit)
               : singbox.reload(path, activeProfile.name, disableMemoryLimit))
           .mapLeft(UnexpectedConnectionFailure.new);
@@ -400,9 +413,9 @@ class ConnectionRepositoryImpl with ExceptionHandler, InfraLogger implements Con
                 }
               }
 
-              _configOptionsSnapshot = overridedOptions;
               final optionsResult = await singbox.changeOptions(overridedOptions).run();
               optionsResult.match((error) => throw ConnectionFailure.unexpected(error), (_) {});
+              _configOptionsSnapshot = overridedOptions;
               return unit;
             }, (err, st) => err is ConnectionFailure ? err : ConnectionFailure.unexpected(err, st)),
           );
