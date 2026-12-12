@@ -13,6 +13,7 @@ import 'package:hiddify/core/router/dialog/dialog_notifier.dart';
 import 'package:hiddify/core/router/go_router/helper/active_breakpoint_notifier.dart';
 import 'package:hiddify/core/widget/adaptive_icon.dart';
 import 'package:hiddify/core/widget/adaptive_menu.dart';
+import 'package:hiddify/core/widget/desktop_landscape.dart';
 import 'package:hiddify/features/profile/model/profile_entity.dart';
 import 'package:hiddify/features/profile/notifier/profile_notifier.dart';
 import 'package:hiddify/features/profile/overview/profiles_notifier.dart';
@@ -49,6 +50,7 @@ class ProfileTile extends HookConsumerWidget {
       _ => null,
     };
 
+    final desktopMain = isMain && (PlatformUtils.isWindows || PlatformUtils.isMacOS);
     final showActionButton = profile is RemoteProfileEntity || !isMain;
 
     void handleTap() {
@@ -81,16 +83,27 @@ class ProfileTile extends HookConsumerWidget {
     final card = Card(
       margin: EdgeInsets.zero,
       shape: RoundedRectangleBorder(
-        side: profile.active ? BorderSide(color: theme.colorScheme.outline) : BorderSide.none,
+        side: desktopMain
+            ? BorderSide(color: theme.colorScheme.outlineVariant.withValues(alpha: .65))
+            : profile.active
+            ? BorderSide(color: theme.colorScheme.outline)
+            : BorderSide.none,
         borderRadius: showLinks ? ProfileTileConst.topOnlyBorderRadius : ProfileTileConst.cardBorderRadius,
       ),
       elevation: profile.active ? 0 : 1,
       child: IntrinsicHeight(
         child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 48),
+          constraints: BoxConstraints(minHeight: desktopMain ? 68 : 48),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              if (desktopMain && !showActionButton)
+                const Center(
+                  child: Padding(
+                    padding: EdgeInsetsDirectional.only(start: 16),
+                    child: DesktopGlyph(Icons.layers_outlined),
+                  ),
+                ),
               if (showActionButton) ...[
                 SizedBox(
                   width: 48,
@@ -173,7 +186,10 @@ class ProfileTile extends HookConsumerWidget {
       profile.name,
       maxLines: 2,
       overflow: TextOverflow.ellipsis,
-      style: theme.textTheme.titleMedium?.copyWith(fontFamily: PlatformUtils.isWindows ? FontFamily.emoji : null),
+      style: theme.textTheme.titleMedium?.copyWith(
+        fontFamily: PlatformUtils.isWindows && !isMain ? FontFamily.emoji : theme.textTheme.titleMedium?.fontFamily,
+        fontFamilyFallback: PlatformUtils.isWindows && isMain ? const [FontFamily.emoji] : null,
+      ),
       semanticsLabel: isMain || profile.active
           ? t.pages.profiles.activeProfileName(name: profile.name)
           : t.pages.profiles.nonActiveProfileName(name: profile.name),

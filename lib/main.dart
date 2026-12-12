@@ -9,7 +9,7 @@ import 'package:flutter_driver/driver_extension.dart';
 import 'package:hiddify/bootstrap.dart';
 import 'package:hiddify/core/model/environment.dart';
 
-Future<void> main() async {
+Future<void> main(List<String> args) async {
   // Debug and profile builds that ask for it: lets an external client tap, type
   // and scroll the app. Profile too, because the iPhone build running on a Mac
   // only starts as a profile build. Behind a flag because the extension installs
@@ -29,5 +29,5 @@ Future<void> main() async {
   // calls window APIs Android 15 deprecates and ignores.
   SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
 
-  return await lazyBootstrap(widgetsBinding, Environment.dev);
+  return await lazyBootstrap(widgetsBinding, Environment.dev, loginLaunch: args.contains('--autostart'));
 }

@@ -8,6 +8,7 @@ import 'package:hiddify/core/router/adaptive_layout/shell_route_action.dart';
 import 'package:hiddify/core/router/go_router/helper/active_breakpoint_notifier.dart';
 import 'package:hiddify/core/router/go_router/routing_config_notifier.dart';
 import 'package:hiddify/features/stats/widget/side_bar_stats_overview.dart';
+import 'package:hiddify/utils/platform_utils.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 class MyAdaptiveLayout extends HookConsumerWidget {
@@ -25,6 +26,12 @@ class MyAdaptiveLayout extends HookConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final t = ref.watch(translationsProvider).requireValue;
+    final actions = _actions(
+      t,
+      showProfilesAction,
+      isMobileBreakpoint,
+      Localizations.localeOf(context).languageCode == 'ru',
+    );
     // focus switch management
     final primaryFocusHash = useState<int?>(null);
     final navScopeNode = useFocusScopeNode();
@@ -99,20 +106,27 @@ class MyAdaptiveLayout extends HookConsumerWidget {
                     children: [
                       FocusScope(
                         node: navScopeNode,
-                        child: NavigationRail(
-                          extended: Breakpoint(context).isDesktop(),
-                          destinations: _navRailDests(_actions(t, showProfilesAction, isMobileBreakpoint)),
-                          selectedIndex: navigationShell.currentIndex,
-                          onDestinationSelected: (index) => _onTap(context, index),
-                          trailing: Breakpoint(context).isDesktop()
-                              ? const Expanded(
-                                  child: Align(
-                                    alignment: Alignment.bottomCenter,
-                                    child: SizedBox(width: 220, child: SideBarStatsOverview()),
-                                  ),
-                                )
-                              : null,
-                        ),
+                        child: PlatformUtils.isWindows || PlatformUtils.isMacOS
+                            ? DesktopDock(
+                                actions: actions,
+                                index: navigationShell.currentIndex,
+                                onSelect: (index) => _onTap(context, index),
+                                trafficLabel: t.components.stats.traffic,
+                              )
+                            : NavigationRail(
+                                extended: Breakpoint(context).isDesktop(),
+                                destinations: _navRailDests(actions),
+                                selectedIndex: navigationShell.currentIndex,
+                                onDestinationSelected: (index) => _onTap(context, index),
+                                trailing: Breakpoint(context).isDesktop()
+                                    ? const Expanded(
+                                        child: Align(
+                                          alignment: Alignment.bottomCenter,
+                                          child: SizedBox(width: 220, child: SideBarStatsOverview()),
+                                        ),
+                                      )
+                                    : null,
+                              ),
                       ),
                       // Keeps the rail visible to screen readers (#2097).
                       //
@@ -128,8 +142,8 @@ class MyAdaptiveLayout extends HookConsumerWidget {
                 ? FocusScope(
                     node: navScopeNode,
                     child: NavigationBar(
-                      selectedIndex: navigationShell.currentIndex <= 1 ? navigationShell.currentIndex : 0,
-                      destinations: _navDests(_actions(t, showProfilesAction, isMobileBreakpoint)),
+                      selectedIndex: navigationShell.currentIndex < actions.length ? navigationShell.currentIndex : 0,
+                      destinations: _navDests(actions),
                       onDestinationSelected: (index) => _onTap(context, index),
                     ),
                   )
@@ -145,10 +159,11 @@ class MyAdaptiveLayout extends HookConsumerWidget {
     navigationShell.goBranch(index, initialLocation: index == navigationShell.currentIndex);
   }
 
-  List<ShellRouteAction> _actions(Translations t, bool showProfilesAction, bool isMobileBreakpoint) => [
+  List<ShellRouteAction> _actions(Translations t, bool showProfilesAction, bool isMobileBreakpoint, bool russian) => [
     ShellRouteAction(Icons.power_settings_new_rounded, t.pages.home.title),
     if (showProfilesAction && !isMobileBreakpoint) ShellRouteAction(Icons.view_list_rounded, t.pages.profiles.title),
     ShellRouteAction(Icons.settings_rounded, t.pages.settings.title),
+    if (PlatformUtils.isWindows) ShellRouteAction(Icons.push_pin_outlined, russian ? 'Избранное' : 'Favorites'),
     if (!isMobileBreakpoint) ShellRouteAction(Icons.description_rounded, t.pages.logs.title),
     if (!isMobileBreakpoint) ShellRouteAction(Icons.info_rounded, t.pages.about.title),
   ];
@@ -157,4 +172,98 @@ class MyAdaptiveLayout extends HookConsumerWidget {
       actions.map((e) => NavigationDestination(icon: Icon(e.icon), label: e.title)).toList();
   List<NavigationRailDestination> _navRailDests(List<ShellRouteAction> actions) =>
       actions.map((e) => NavigationRailDestination(icon: Icon(e.icon), label: Text(e.title))).toList();
+}
+
+class DesktopDock extends StatelessWidget {
+  const DesktopDock({
+    super.key,
+    required this.actions,
+    required this.index,
+    required this.onSelect,
+    required this.trafficLabel,
+  });
+  final List<ShellRouteAction> actions;
+  final int index;
+  final ValueChanged<int> onSelect;
+  final String trafficLabel;
+
+  static final _icons = {
+    Icons.power_settings_new_rounded: Icons.home_outlined,
+    Icons.view_list_rounded: Icons.layers_outlined,
+    Icons.settings_rounded: Icons.settings_outlined,
+    Icons.push_pin_outlined: Icons.star_outline_rounded,
+    Icons.description_rounded: Icons.article_outlined,
+    Icons.info_rounded: Icons.info_outline_rounded,
+  };
+
+  Future<void> _traffic(BuildContext context) => showDialog<void>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: Text(trafficLabel),
+      scrollable: true,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+      content: const SizedBox(width: 280, child: SideBarStatsOverview()),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx), child: Text(MaterialLocalizations.of(ctx).closeButtonLabel)),
+      ],
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final c = Theme.of(context).colorScheme;
+    Widget button(IconData icon, String name, VoidCallback action, {bool selected = false}) => Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Semantics(
+        selected: selected,
+        button: true,
+        label: name,
+        excludeSemantics: true,
+        onTap: action,
+        child: Tooltip(
+          message: name,
+          excludeFromSemantics: true,
+          waitDuration: const Duration(milliseconds: 260),
+          child: IconButton(
+            onPressed: action,
+            style: IconButton.styleFrom(
+              fixedSize: const Size.square(44),
+              backgroundColor: selected ? c.primary : Colors.transparent,
+              foregroundColor: selected ? c.onPrimary : c.onSurfaceVariant,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+            ),
+            icon: Icon(icon, size: 22),
+          ),
+        ),
+      ),
+    );
+    return SafeArea(
+      child: SizedBox(
+        width: 76,
+        child: SingleChildScrollView(
+          padding: const EdgeInsetsDirectional.fromSTEB(14, 18, 0, 18),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(22),
+              color: c.surfaceContainerLow,
+              border: Border.all(color: c.outlineVariant.withValues(alpha: .68)),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (final (i, action) in actions.indexed) ...[
+                    if (action.icon == Icons.description_rounded) const Divider(indent: 15, endIndent: 15, height: 14),
+                    button(_icons[action.icon] ?? action.icon, action.title, () => onSelect(i), selected: index == i),
+                  ],
+                  button(Icons.bar_chart_rounded, trafficLabel, () => _traffic(context)),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }

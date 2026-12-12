@@ -1,0 +1,329 @@
+import 'dart:async';
+
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/material.dart';
+import 'package:hiddify/features/app_based_routing/data/windows_processes.dart';
+import 'package:hiddify/features/app_based_routing/model/windows_app_routing.dart';
+
+typedef WindowsAppSelection = ({String name, List<String> apps});
+
+/// Stages all changes locally. A cancelled dialog never writes preferences.
+class WindowsAppPicker extends StatefulWidget {
+  const WindowsAppPicker({
+    super.key,
+    required this.favorites,
+    this.setNames,
+    this.initialName,
+    this.selectionTitle,
+    this.initialApps = const [],
+    this.loadApps = runningWindowsApps,
+  });
+
+  final List<String> favorites;
+  final Iterable<String>? setNames;
+  final String? initialName;
+  final String? selectionTitle;
+  final List<String> initialApps;
+  final Future<List<String>> Function() loadApps;
+
+  @override
+  State<WindowsAppPicker> createState() => _WindowsAppPickerState();
+}
+
+class _WindowsAppPickerState extends State<WindowsAppPicker> {
+  late final title = TextEditingController(text: widget.initialName);
+  final search = TextEditingController();
+  late final favorites = {for (final app in widget.favorites) app.toLowerCase(): app};
+  late final selected = {for (final app in widget.initialApps) app.toLowerCase(): app};
+  final added = <String, String>{};
+  List<String> running = [];
+  bool scanning = false;
+  bool scanFailed = false;
+  bool picking = false;
+  bool onlySelected = false;
+  bool get editing => widget.setNames != null;
+  String tr(String ru, String en) => Localizations.localeOf(context).languageCode == 'ru' ? ru : en;
+
+  @override
+  void initState() {
+    super.initState();
+    if (!editing) unawaited(_refresh());
+  }
+
+  @override
+  void dispose() {
+    title.dispose();
+    search.dispose();
+    super.dispose();
+  }
+
+  Future<void> _refresh() async {
+    if (scanning) return;
+    setState(() => scanning = true);
+    try {
+      final names = await widget.loadApps();
+      if (!mounted) return;
+      running = WindowsAppRouting.uniqueApps(names);
+      scanFailed = false;
+    } catch (_) {
+      scanFailed = true;
+    } finally {
+      if (mounted) setState(() => scanning = false);
+    }
+  }
+
+  void _add(Iterable<String> names) {
+    final apps = WindowsAppRouting.uniqueApps(names).where((name) => !favorites.containsKey(name.toLowerCase()));
+    if (apps.isEmpty) {
+      _message(tr('Выберите новый файл .exe.', 'Choose a new .exe file.'));
+      return;
+    }
+    setState(() {
+      for (final app in apps) {
+        added[app.toLowerCase()] = app;
+        selected[app.toLowerCase()] = app;
+      }
+      search.clear();
+    });
+  }
+
+  void _addByName(String input) {
+    final key = input.toLowerCase();
+    final exact = running.firstWhere((app) => app.toLowerCase() == key, orElse: () => input);
+    _add([exact]);
+  }
+
+  void _message(String message) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<void> _browse() async {
+    setState(() => picking = true);
+    try {
+      final result = await FilePicker.platform.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: const ['exe'],
+        allowMultiple: true,
+        dialogTitle: tr('Выберите приложения', 'Choose apps'),
+      );
+      if (mounted && result != null) _add(result.files.map((file) => file.name));
+    } catch (_) {
+      if (mounted) _message(tr('Не удалось открыть выбор файлов.', 'Could not open the file picker.'));
+    } finally {
+      if (mounted) setState(() => picking = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final name = title.text.trim();
+    final duplicate =
+        widget.setNames?.any((key) => key != widget.initialName && key.toLowerCase() == name.toLowerCase()) ?? false;
+    final input = search.text.trim();
+    final query = input.toLowerCase();
+    final manual = !editing && WindowsAppRouting.isExecutable(input);
+    final existing = favorites.containsKey(query);
+    final canAdd = manual && !scanning && !existing && !selected.containsKey(query);
+    final candidates = editing
+        ? WindowsAppRouting.uniqueApps([...widget.favorites, ...widget.initialApps])
+        : WindowsAppRouting.uniqueApps([
+            ...added.values,
+            ...running,
+            ...selected.values,
+          ]).where((app) => !favorites.containsKey(app.toLowerCase())).toList();
+    candidates.sort((a, b) {
+      final first = added.containsKey(a.toLowerCase());
+      final second = added.containsKey(b.toLowerCase());
+      if (first != second) return first ? -1 : 1;
+      return a.toLowerCase().compareTo(b.toLowerCase());
+    });
+    final visible = candidates.where((app) {
+      final key = app.toLowerCase();
+      return key.contains(query) && (!onlySelected || selected.containsKey(key));
+    }).toList();
+    final valid = selected.isNotEmpty && !picking && (!editing || (name.isNotEmpty && !duplicate));
+    final colors = Theme.of(context).colorScheme;
+    return Dialog(
+      insetPadding: const EdgeInsets.all(16),
+      child: SizedBox(
+        width: 500,
+        height: 565,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(18, 12, 18, 14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      widget.selectionTitle ??
+                          (editing
+                              ? (widget.initialName == null
+                                    ? tr('Новый набор', 'New set')
+                                    : tr('Изменить набор', 'Edit set'))
+                              : tr('Добавить в избранное', 'Add to favorites')),
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: tr('Закрыть', 'Close'),
+                    onPressed: () => Navigator.pop(context),
+                    icon: const Icon(Icons.close_rounded),
+                  ),
+                ],
+              ),
+              if (widget.selectionTitle != null)
+                const SizedBox.shrink()
+              else if (editing) ...[
+                const SizedBox(height: 8),
+                TextField(
+                  autofocus: true,
+                  controller: title,
+                  maxLength: 40,
+                  decoration: InputDecoration(
+                    isDense: true,
+                    counterText: '',
+                    labelText: tr('Название набора', 'Set name'),
+                    errorText: duplicate ? tr('Такой набор уже есть', 'This name is in use') : null,
+                  ),
+                  onChanged: (_) => setState(() {}),
+                ),
+              ] else
+                Text(
+                  tr(
+                    'Правило действует для всех процессов с таким именем .exe. При ручном вводе важен регистр букв.',
+                    'Rules apply to all processes with this .exe name. Typed names are case-sensitive.',
+                  ),
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(color: colors.onSurfaceVariant),
+                ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: search,
+                autofocus: !editing,
+                onChanged: (_) => setState(() {}),
+                onSubmitted: canAdd ? (_) => _addByName(input) : null,
+                decoration: InputDecoration(
+                  isDense: true,
+                  prefixIcon: const Icon(Icons.search_rounded),
+                  hintText: editing ? tr('Поиск', 'Search') : tr('Поиск или имя.exe', 'Search or enter app.exe'),
+                  suffixIcon: canAdd
+                      ? IconButton(
+                          tooltip: tr('Добавить по имени', 'Add by name'),
+                          icon: const Icon(Icons.add_rounded),
+                          onPressed: () => _addByName(input),
+                        )
+                      : input.isEmpty
+                      ? null
+                      : IconButton(
+                          tooltip: tr('Очистить поиск', 'Clear search'),
+                          icon: const Icon(Icons.clear_rounded),
+                          onPressed: () => setState(search.clear),
+                        ),
+                ),
+              ),
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final compact = constraints.maxWidth < 440 || MediaQuery.textScalerOf(context).scale(14) > 17;
+                  return Row(
+                    children: [
+                      if (!editing)
+                        TextButton.icon(
+                          onPressed: picking ? null : _browse,
+                          icon: const Icon(Icons.folder_open_rounded, size: 18),
+                          label: Text(compact ? '.exe' : tr('Файлы .exe', 'Browse .exe')),
+                        ),
+                      const Spacer(),
+                      FilterChip(
+                        tooltip: tr('Показать выбранные', 'Show selected apps'),
+                        avatar: compact ? const Icon(Icons.check_rounded, size: 16) : null,
+                        label: Text(
+                          compact
+                              ? selected.length.toString()
+                              : tr('Выбрано · ${selected.length}', 'Selected · ${selected.length}'),
+                        ),
+                        selected: onlySelected,
+                        showCheckmark: false,
+                        onSelected: (value) => setState(() {
+                          onlySelected = value;
+                          search.clear();
+                        }),
+                      ),
+                      if (!editing)
+                        IconButton(
+                          tooltip: tr('Обновить список', 'Refresh list'),
+                          onPressed: scanning ? null : _refresh,
+                          icon: const Icon(Icons.refresh_rounded),
+                        ),
+                    ],
+                  );
+                },
+              ),
+              if (scanning) const LinearProgressIndicator(minHeight: 2) else const Divider(height: 2),
+              if (scanFailed)
+                Text(
+                  tr(
+                    'Не удалось получить список. Укажите файл или имя.',
+                    'Unable to list processes. Browse or enter a name.',
+                  ),
+                  style: TextStyle(color: colors.error),
+                ),
+              Expanded(
+                child: visible.isEmpty
+                    ? Center(
+                        child: Text(
+                          scanning
+                              ? tr('Поиск приложений…', 'Looking for apps…')
+                              : manual && existing
+                              ? tr('Уже в избранном', 'Already a favorite')
+                              : canAdd
+                              ? tr('Нажмите + или Enter, чтобы добавить.', 'Press + or Enter to add.')
+                              : tr('Нет подходящих приложений', 'No matching apps'),
+                          textAlign: TextAlign.center,
+                        ),
+                      )
+                    : ListView.builder(
+                        itemCount: visible.length,
+                        itemBuilder: (_, index) {
+                          final app = visible[index];
+                          final key = app.toLowerCase();
+                          return CheckboxListTile(
+                            key: ValueKey(key),
+                            dense: true,
+                            contentPadding: const EdgeInsets.symmetric(horizontal: 6),
+                            title: Text(app, maxLines: 1, overflow: TextOverflow.ellipsis),
+                            value: selected.containsKey(key),
+                            onChanged: (value) => setState(() {
+                              if (value == true) {
+                                selected[key] = app;
+                              } else {
+                                selected.remove(key);
+                              }
+                            }),
+                          );
+                        },
+                      ),
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                alignment: WrapAlignment.end,
+                children: [
+                  TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('Отмена', 'Cancel'))),
+                  const SizedBox(width: 8),
+                  FilledButton(
+                    onPressed: valid
+                        ? () => Navigator.pop(context, (name: name, apps: selected.values.toList()))
+                        : null,
+                    child: Text(editing ? tr('Сохранить', 'Save') : tr('Добавить', 'Add')),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

@@ -4,13 +4,19 @@ import 'package:gap/gap.dart';
 import 'package:hiddify/core/app_info/app_info_provider.dart';
 import 'package:hiddify/core/localization/translations.dart';
 import 'package:hiddify/core/router/bottom_sheets/bottom_sheets_notifier.dart';
+import 'package:hiddify/core/widget/desktop_landscape.dart';
+import 'package:hiddify/features/app_based_routing/model/windows_app_routing.dart';
 import 'package:hiddify/features/home/widget/connection_button.dart';
 import 'package:hiddify/features/home/widget/local_proxy_hint.dart';
 import 'package:hiddify/features/profile/notifier/active_profile_notifier.dart';
 import 'package:hiddify/features/profile/widget/profile_tile.dart';
 import 'package:hiddify/features/proxy/active/active_proxy_card.dart';
 import 'package:hiddify/features/proxy/active/active_proxy_delay_indicator.dart';
+import 'package:hiddify/features/settings/data/config_option_repository.dart';
+import 'package:hiddify/features/windows_tools/panel.dart';
 import 'package:hiddify/gen/assets.gen.dart';
+import 'package:hiddify/singbox/model/singbox_config_enum.dart';
+import 'package:hiddify/utils/platform_utils.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:sliver_tools/sliver_tools.dart';
 
@@ -24,6 +30,39 @@ class HomePage extends HookConsumerWidget {
     // final hasAnyProfile = ref.watch(hasAnyProfileProvider);
     final activeProfile = ref.watch(activeProfileProvider);
 
+    if (PlatformUtils.isWindows || PlatformUtils.isMacOS) {
+      final profile = activeProfile.valueOrNull;
+      final ru = Localizations.localeOf(context).languageCode == 'ru';
+      return DesktopHome(
+        title: t.common.appTitle,
+        addLabel: t.pages.profiles.add,
+        onAdd: () => ref.read(bottomSheetsNotifierProvider.notifier).showAddProfile(),
+        connection: const ConnectionButton(),
+        profile: profile != null
+            ? ProfileTile(profile: profile, isMain: true)
+            : Card(
+                child: ListTile(
+                  leading: const DesktopGlyph(Icons.add_rounded),
+                  title: Text(t.pages.profiles.add),
+                  onTap: () => ref.read(bottomSheetsNotifierProvider.notifier).showAddProfile(),
+                ),
+              ),
+        delay: const ActiveProxyDelayIndicator(),
+        footer: const ActiveProxyFooter(),
+        routing: PlatformUtils.isWindows ? const _WindowsRoutingShortcut() : null,
+        settings: Card(
+          child: ListTile(
+            leading: const DesktopGlyph(Icons.tune_rounded),
+            title: Text(t.pages.home.quickSettings),
+            subtitle: Text(ru ? 'Параметры подключения' : 'Connection settings'),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: () => ref.read(bottomSheetsNotifierProvider.notifier).showQuickSettings(),
+          ),
+        ),
+        profileLabel: ru ? 'Профиль' : 'Profile',
+        hint: const LocalProxyHint(),
+      );
+    }
     return Scaffold(
       appBar: AppBar(
         // leading: (RootScaffold.stateKey.currentState?.hasDrawer ?? false) && showDrawerButton(context)
@@ -227,6 +266,48 @@ class HomePage extends HookConsumerWidget {
   }
 }
 
+class _WindowsRoutingShortcut extends ConsumerWidget {
+  const _WindowsRoutingShortcut();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final tun = ref.watch(ConfigOptions.serviceMode) == ServiceMode.tun;
+    final routing = ref.watch(WindowsAppRouting.preferences);
+
+    final ru = Localizations.localeOf(context).languageCode == 'ru';
+    final apps = routing.combined
+        ? [...routing.selected, ...routing.sites]
+        : routing.isSelective
+        ? routing.selected
+        : routing.targets;
+    final label = !routing.custom || !tun
+        ? (ru ? 'Настроить VPN' : 'VPN controls')
+        : routing.combined
+        ? (ru
+              ? 'Программы · ${routing.selected.length} + сайты · ${routing.sites.length}'
+              : 'Apps · ${routing.selected.length} + sites · ${routing.sites.length}')
+        : routing.bySite
+        ? (ru ? 'Сайты · ${apps.length}' : 'VPN sites · ${apps.length}')
+        : routing.excluding
+        ? (ru ? 'Исключения VPN · ${apps.length}' : 'VPN exceptions · ${apps.length}')
+        : apps.isEmpty
+        ? (ru ? 'Выберите приложения для VPN' : 'Choose VPN apps')
+        : (ru ? 'Программы · ${apps.length}' : 'Selected apps only · ${apps.length}');
+    return Card(
+      child: Tooltip(
+        message: !tun || !routing.custom || apps.isEmpty ? label : apps.join(', '),
+        child: ListTile(
+          leading: DesktopGlyph(Icons.alt_route_rounded, active: tun && routing.custom),
+          title: Text(ru ? 'Панель VPN' : 'VPN controls'),
+          subtitle: Text(!tun || !routing.custom ? (ru ? 'Программы и сайты' : 'Apps and sites') : label),
+          trailing: const Icon(Icons.chevron_right_rounded),
+          onTap: () => showWindowsPanel(context),
+        ),
+      ),
+    );
+  }
+}
+
 class AppVersionLabel extends HookConsumerWidget {
   const AppVersionLabel({super.key});
 
@@ -248,6 +329,125 @@ class AppVersionLabel extends HookConsumerWidget {
           version,
           textDirection: TextDirection.ltr,
           style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSecondaryContainer),
+        ),
+      ),
+    );
+  }
+}
+
+class DesktopHome extends StatelessWidget {
+  const DesktopHome({
+    super.key,
+    required this.title,
+    required this.addLabel,
+    required this.onAdd,
+    required this.connection,
+    required this.profile,
+    required this.profileLabel,
+    required this.settings,
+    this.routing,
+    this.delay,
+    this.footer,
+    this.hint,
+  });
+  final String title;
+  final String addLabel;
+  final String profileLabel;
+  final VoidCallback onAdd;
+  final Widget connection;
+  final Widget profile;
+  final Widget settings;
+  final Widget? routing;
+  final Widget? delay;
+  final Widget? footer;
+  final Widget? hint;
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Scaffold(
+      body: SafeArea(
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 856),
+            child: LayoutBuilder(
+              builder: (context, box) {
+                final wide = box.maxWidth >= 680 && MediaQuery.textScalerOf(context).scale(14) <= 16;
+                final pad = box.maxWidth < 500 ? 16.0 : 28.0;
+                return SingleChildScrollView(
+                  padding: EdgeInsets.fromLTRB(pad, PlatformUtils.isWindows ? 0 : 18, pad, 28),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              title,
+                              style: theme.textTheme.headlineSmall?.copyWith(
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: -.7,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          if (hint != null)
+                            Flexible(
+                              child: Align(alignment: Alignment.centerRight, child: hint),
+                            ),
+                          if (box.maxWidth < 500)
+                            IconButton.filledTonal(
+                              key: const ValueKey('profile_add_button'),
+                              onPressed: onAdd,
+                              tooltip: addLabel,
+                              icon: const Icon(Icons.add),
+                            )
+                          else
+                            OutlinedButton.icon(
+                              key: const ValueKey('profile_add_button'),
+                              onPressed: onAdd,
+                              icon: const Icon(Icons.add_rounded, size: 19),
+                              label: Text(addLabel),
+                            ),
+                        ],
+                      ),
+                      const Gap(18),
+                      connection,
+                      if (delay != null) Center(child: delay),
+                      if (footer != null) footer!,
+                      const Gap(18),
+                      Text(
+                        profileLabel,
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const Gap(8),
+                      profile,
+                      const Gap(12),
+                      if (wide && routing != null)
+                        IntrinsicHeight(
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Expanded(child: routing!),
+                              const Gap(14),
+                              Expanded(child: settings),
+                            ],
+                          ),
+                        )
+                      else ...[
+                        if (routing != null) routing!,
+                        settings,
+                      ],
+                    ],
+                  ),
+                );
+              },
+            ),
+          ),
         ),
       ),
     );

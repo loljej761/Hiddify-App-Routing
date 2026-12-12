@@ -29,7 +29,9 @@ Future<(String, Map<String, Uint8List>)> snapshotVpnConfiguration(String path, D
             }.contains(key) ||
             (key == 'path' && (value['type'] == 'local' || parent == 'geoip' || parent == 'geosite'));
         if (isFile && item is String && item.isNotEmpty) {
-          final source = File(p.isAbsolute(item) ? item : p.join(workingDirectory.path, item));
+          // Profiles often use POSIX separators even on Windows.
+          final localPath = item.replaceAll('/', p.separator);
+          final source = File(p.isAbsolute(localPath) ? localPath : p.join(workingDirectory.path, localPath));
           final bytes = await source.readAsBytes();
           totalBytes += bytes.length;
           if (totalBytes > 32 * 1024 * 1024) {

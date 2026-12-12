@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -22,41 +23,47 @@ part 'config_option_notifier.g.dart';
 class ConfigOptionNotifier extends _$ConfigOptionNotifier with AppLogger {
   @override
   Future<bool> build() async {
-    final serviceRunning = ref.watch(serviceRunningProvider);
-
-    ref.listen(ConfigOptions.singboxConfigOptions, (previous, next) async {
-      if (!serviceRunning || previous == null) return;
-      // Read on every change: a hot reload keeps the status connected, so this
-      // notifier is not rebuilt, and a snapshot taken in build would go stale.
-      final serviceSingboxOptions = ref.read(connectionRepositoryProvider).configOptionsSnapshot;
-      if (next != previous && next != serviceSingboxOptions) {
-        if (_lastUpdate == null || DateTime.now().difference(_lastUpdate!) > const Duration(milliseconds: 100)) {
-          _lastUpdate = DateTime.now();
-          // router mode readies the system (IP forwarding) only when the core starts, so a change
-          // between it and VPN mode, the same TUN, is a reconnect too, never a hot reload
-          if (serviceSingboxOptions?.enableTun != next.enableTun ||
-              serviceSingboxOptions?.routerMode != next.routerMode) {
-            loggy.debug("tun or router mode changed, reconnecting");
-            final connection = ref.read(connectionNotifierProvider.notifier);
-            await connection.toggleConnection();
-            // The first toggle returns when the stop is sent; the status becomes Disconnected a
-            // little later, through the status stream. A toggle before that finds Disconnecting
-            // and does nothing, so the connection never came back: on Windows and Linux, where
-            // the stop also tears down the admin service, VPN ↔ proxy modes always lost that race.
-            await _untilDisconnected();
-            await connection.toggleConnection();
-          } else {
-            final activeProfile = await ref.read(activeProfileProvider.future);
-            return await ref.read(connectionNotifierProvider.notifier).reconnect(activeProfile);
-          }
-          state = const AsyncData(false);
-        }
-      }
-    }, fireImmediately: true);
+    ref.onDispose(() => _pendingUpdate?.cancel());
+    ref.listen(ConfigOptions.singboxConfigOptions, (previous, next) {
+      if (previous != null && previous != next) _queueUpdate();
+    });
     return false;
   }
 
-  DateTime? _lastUpdate;
+  Timer? _pendingUpdate;
+  bool _applying = false;
+  bool _hasUpdate = false;
+
+  void _queueUpdate() {
+    _hasUpdate = true;
+    if (_applying) return;
+    _pendingUpdate?.cancel();
+    _pendingUpdate = Timer(const Duration(milliseconds: 100), () => unawaited(_applyUpdate()));
+  }
+
+  Future<void> _applyUpdate() async {
+    _hasUpdate = false;
+    if (!ref.read(serviceRunningProvider)) return;
+    final next = ref.read(ConfigOptions.singboxConfigOptions);
+    final applied = ref.read(connectionRepositoryProvider).configOptionsSnapshot;
+    if (next == applied) return;
+    _applying = true;
+    try {
+      final connection = ref.read(connectionNotifierProvider.notifier);
+      if (applied?.enableTun != next.enableTun || applied?.routerMode != next.routerMode) {
+        loggy.debug("tun or router mode changed, reconnecting");
+        await connection.toggleConnection();
+        await _untilDisconnected();
+        await connection.toggleConnection();
+        state = const AsyncData(false);
+      } else {
+        await connection.reconnect(await ref.read(activeProfileProvider.future));
+      }
+    } finally {
+      _applying = false;
+      if (_hasUpdate) _queueUpdate();
+    }
+  }
 
   /// Waits for the connection to report Disconnected (or a failure), at most [_stopWait].
   Future<void> _untilDisconnected() async {

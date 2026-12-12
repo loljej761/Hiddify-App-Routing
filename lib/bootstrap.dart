@@ -21,6 +21,7 @@ import 'package:hiddify/core/preferences/preferences_migration.dart';
 import 'package:hiddify/core/preferences/preferences_provider.dart';
 import 'package:hiddify/core/widget/native_splash.dart';
 import 'package:hiddify/features/app/widget/app.dart';
+import 'package:hiddify/features/app_based_routing/model/windows_app_routing.dart';
 import 'package:hiddify/features/auto_start/notifier/auto_start_notifier.dart';
 import 'package:hiddify/features/chain/model/chain_enum.dart';
 import 'package:hiddify/features/chain/notifier/chain_profile_notifier.dart';
@@ -31,13 +32,15 @@ import 'package:hiddify/features/profile/notifier/active_profile_notifier.dart';
 import 'package:hiddify/features/proxy/active/active_proxy_notifier.dart';
 import 'package:hiddify/features/system_tray/notifier/system_tray_notifier.dart';
 import 'package:hiddify/features/window/notifier/window_notifier.dart';
+import 'package:hiddify/features/settings/data/config_option_repository.dart';
 import 'package:hiddify/hiddifycore/hiddify_core_service_provider.dart';
+import 'package:hiddify/singbox/model/singbox_config_enum.dart';
 import 'package:hiddify/riverpod_observer.dart';
 import 'package:hiddify/utils/utils.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:sentry_flutter/sentry_flutter.dart';
 
-Future<void> lazyBootstrap(WidgetsBinding widgetsBinding, Environment env) async {
+Future<void> lazyBootstrap(WidgetsBinding widgetsBinding, Environment env, {bool loginLaunch = false}) async {
   NativeSplash.preserve(widgetsBinding);
   // phase 1 — console and the in-memory history, before the folders are known
   logStart();
@@ -134,11 +137,21 @@ Future<void> lazyBootstrap(WidgetsBinding widgetsBinding, Environment env) async
 
   if (!kIsWeb) {
     if (PlatformUtils.isDesktop) {
-      await _safeInit(
-        "restore previous connection",
-        () => container.read(connectionNotifierProvider.notifier).restoreConnectionOnStartup(),
-        timeout: 5000,
-      );
+      await _safeInit("restore previous connection", () async {
+        if (PlatformUtils.isWindows && loginLaunch) {
+          final apps = container.read(WindowsAppRouting.startupApps);
+          if (apps.isEmpty) return;
+          final routing = container.read(WindowsAppRouting.preferences);
+          await container.read(WindowsAppRouting.preferences.notifier).update(routing.forLogin(apps));
+          if (container.read(WindowsAppRouting.preferences).mode != WindowsAppRoutingMode.selected ||
+              !listEquals(container.read(WindowsAppRouting.preferences).selected, apps))
+            return;
+          await container.read(ConfigOptions.serviceMode.notifier).update(ServiceMode.tun);
+          if (container.read(ConfigOptions.serviceMode) != ServiceMode.tun) return;
+          await container.read(Preferences.startedByUser.notifier).update(true);
+        }
+        await container.read(connectionNotifierProvider.notifier).restoreConnectionOnStartup();
+      }, timeout: 5000);
       // nothing at start waits for the tray: it rebuilds on every connection change, and a
       // connection restored just above keeps it rebuilding for a while (it used to time out here)
       container.listen(systemTrayNotifierProvider, (_, next) {

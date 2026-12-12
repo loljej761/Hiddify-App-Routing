@@ -90,6 +90,25 @@ enum DownloadProblem {
     }
     final cause = err.error;
     if (cause is CertificateException) return certificate;
+    // Windows socket errors can carry Win32 or Winsock codes. Match their stable
+    // error codes before falling back to text from Dio or the TLS stack.
+    final socketCode = switch (cause) {
+      SocketException(:final osError) => osError?.errorCode,
+      OSError(:final errorCode) => errorCode,
+      _ => null,
+    };
+    switch (socketCode) {
+      case 1225 || 10061:
+        return refused;
+      case 1460 || 10060:
+        return timeout;
+      case 1236 || 10053 || 10054:
+        return reset;
+      case 1231 || 1232 || 10050 || 10051 || 10065:
+        return noInternet;
+      case 11001 || 11002 || 11004:
+        return dns;
+    }
     final text = '${cause ?? ''} ${err.message ?? ''}'.toLowerCase();
     if (text.contains('certificate')) return certificate;
     if (text.contains('failed host lookup') || text.contains('nodename nor servname') || text.contains('no address')) {

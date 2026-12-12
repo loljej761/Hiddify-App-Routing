@@ -1,0 +1,93 @@
+name: Desktop builds
+on:
+  workflow_dispatch:
+  push:
+    branches: [routing]
+    paths-ignore: ['**.md', 'docs/**']
+permissions:
+  contents: read
+env:
+  CHANNEL: prod
+  IS_GITHUB_ACTIONS: '1'
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-flutter
+        with:
+          platform: windows
+          install-deps: false
+      - name: Build Windows x64
+        shell: pwsh
+        run: |
+          flutter build windows --release --target lib/main_prod.dart --dart-define=portable=true "--dart-define=routing_repo=$env:GITHUB_REPOSITORY" "--dart-define=commit=$($env:GITHUB_SHA.Substring(0,7))"
+      - name: Package clean portable build
+        shell: pwsh
+        run: |
+          $bin = 'build/windows/x64/runner/Release'
+          if (!(Test-Path "$bin/Hiddify.exe") -or !(Test-Path "$bin/HiddifyCoreEngine.exe")) { throw 'Missing runtime' }
+          if (Test-Path "$bin/hiddify_portable_data") { throw 'Unexpected runtime data' }
+          Copy-Item LICENSE.md "$bin/LICENSE-Hiddify.txt"
+          Copy-Item README.md "$bin/ABOUT.txt"
+          New-Item out -ItemType Directory
+          Compress-Archive "$bin/*" out/Hiddify-App-Routing-Windows-x64.zip
+      - uses: actions/upload-artifact@v6
+        with:
+          name: windows
+          path: out/*.zip
+          if-no-files-found: error
+      - name: Build NSIS installer
+        shell: pwsh
+        run: |
+          $bin = (Resolve-Path 'build/windows/x64/runner/Release').Path
+          $nsis = "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
+          if (!(Test-Path $nsis)) { choco install nsis -y --no-progress }
+          $items = @(Get-ChildItem -LiteralPath $bin -Recurse -File)
+          $paths = foreach ($file in $items) {
+            $rel = [IO.Path]::GetRelativePath($bin, $file.FullName)
+            'Delete "$INSTDIR\' + $rel.Replace('$','$$') + '"'
+          }
+          $paths += foreach ($dir in (Get-ChildItem -LiteralPath $bin -Recurse -Directory | Sort-Object FullName -Descending)) {
+            'RMDir "$INSTDIR\' + [IO.Path]::GetRelativePath($bin,$dir.FullName).Replace('$','$$') + '"'
+          }
+          $paths | Set-Content uninstall.nsh -Encoding utf8BOM
+          & $nsis /INPUTCHARSET UTF8 /V2 "/DOUTPUT=$PWD\out\Hiddify-App-Routing-Setup-x64.exe" "/DPAYLOAD=$bin" "/DICON=$PWD\windows\runner\resources\app_icon.ico" "/DUNINSTALL_LIST=$PWD\uninstall.nsh" windows\packaging\routing\setup.nsi
+      - uses: actions/upload-artifact@v6
+        with:
+          name: setup
+          path: out/*.exe
+          if-no-files-found: error
+  macos:
+    runs-on: macos-26
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-flutter
+        with:
+          platform: macos
+      - name: Build and verify Apple Silicon app
+        run: |
+          set -euo pipefail
+          export XCODE_XCCONFIG_FILE="$PWD/macos/Runner/Configs/Unsigned.xcconfig"
+          export MACOS_DEVELOPER_ID=false
+          flutter build macos --release --target lib/main_prod.dart --dart-define="routing_repo=$GITHUB_REPOSITORY" --dart-define="commit=${GITHUB_SHA:0:7}"
+          app=build/macos/Build/Products/Release/Hiddify.app
+          lipo -verify_arch arm64 "$app/Contents/MacOS/Hiddify"
+          codesign --verify --deep --strict "$app"
+          mkdir -p package out
+          ditto "$app" package/Hiddify.app
+          cp LICENSE.md README.md package/
+          ln -s /Applications package/Applications
+          hdiutil create -volname 'Hiddify App Routing' -srcfolder package -format UDZO out/Hiddify-App-Routing-macOS-Apple-Silicon.dmg
+          hdiutil verify out/*.dmg
+      - uses: actions/upload-artifact@v6
+        with:
+          name: macos
+          path: out/*.dmg
+          if-no-files-found: error

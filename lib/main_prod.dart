@@ -8,7 +8,7 @@ import 'package:flutter_driver/driver_extension.dart';
 import 'package:hiddify/bootstrap.dart';
 import 'package:hiddify/core/model/environment.dart';
 
-Future<void> main() async {
+Future<void> main(List<String> args) async {
   // Behind --dart-define=driver=true — see the note in lib/main.dart.
   if (!kReleaseMode && const bool.fromEnvironment('driver')) {
     enableFlutterDriverExtension();
@@ -20,5 +20,5 @@ Future<void> main() async {
   // calls window APIs Android 15 deprecates and ignores.
   SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
 
-  return await lazyBootstrap(widgetsBinding, Environment.prod);
+  return await lazyBootstrap(widgetsBinding, Environment.prod, loginLaunch: args.contains('--autostart'));
 }

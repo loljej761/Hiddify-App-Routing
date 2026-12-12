@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:gap/gap.dart';
+import 'package:go_router/go_router.dart';
 import 'package:hiddify/core/localization/translations.dart';
 import 'package:hiddify/core/preferences/general_preferences.dart';
 import 'package:hiddify/core/router/bottom_sheets/bottom_sheets_notifier.dart';
@@ -12,7 +13,9 @@ import 'package:hiddify/core/router/dialog/dialog_notifier.dart';
 import 'package:hiddify/core/theme/theme_extensions.dart';
 import 'package:hiddify/core/widget/ambient_motion.dart';
 import 'package:hiddify/core/widget/animated_text.dart';
+import 'package:hiddify/core/widget/desktop_landscape.dart';
 import 'package:hiddify/core/widget/unique_keys_layout.dart';
+import 'package:hiddify/features/app_based_routing/model/windows_app_routing.dart';
 import 'package:hiddify/features/chain/model/chain_enum.dart';
 import 'package:hiddify/features/chain/overview/chain_mode_icon.dart';
 import 'package:hiddify/features/connection/model/connection_failure.dart';
@@ -23,8 +26,11 @@ import 'package:hiddify/features/profile/notifier/active_profile_notifier.dart';
 import 'package:hiddify/features/proxy/active/active_proxy_notifier.dart';
 import 'package:hiddify/features/proxy/model/connection_health.dart';
 import 'package:hiddify/features/proxy/model/proxy_entity.dart';
+import 'package:hiddify/features/settings/data/config_option_repository.dart';
 import 'package:hiddify/features/stats/notifier/stats_notifier.dart';
 import 'package:hiddify/gen/assets.gen.dart';
+import 'package:hiddify/singbox/model/singbox_config_enum.dart';
+import 'package:hiddify/utils/platform_utils.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 /// What the button shows, one value per look.
@@ -146,6 +152,33 @@ class ConnectionButton extends HookConsumerWidget {
       // stills the whole button.
       reduceFlow: ref.watch(Preferences.reduceAnimations),
     );
+    if (PlatformUtils.isWindows || PlatformUtils.isMacOS) {
+      final ru = Localizations.localeOf(context).languageCode == 'ru';
+      final idle = look == _Look.disconnected;
+      final failed = look == _Look.failed;
+      final online = look == _Look.connected && !degraded && !hopPending;
+      final tun = ref.watch(ConfigOptions.serviceMode) == ServiceMode.tun;
+      return DesktopConnection(
+        online: online,
+        mode: tun ? 'VPN' : (ru ? 'Прокси' : 'Proxy'),
+        status: idle
+            ? (ru ? 'Отключено' : 'Disconnected')
+            : look == _Look.loading
+            ? (ru ? 'Подождите…' : 'Loading…')
+            : button.label,
+        action: idle
+            ? (ru ? 'Подключить' : 'Connect')
+            : failed
+            ? (ru ? 'Повторить' : 'Retry')
+            : (ru ? 'Отключить' : 'Disconnect'),
+        onTap: onTap,
+        warning: failed || degraded || look == _Look.noProxies,
+        details: button.onErrorDetails,
+        detailsLabel: button.errorDetailsLabel,
+        hop: button.hop == null ? null : button.onHop,
+        hopLabel: button.hopLabel,
+      );
+    }
     return button;
   }
 
@@ -200,6 +233,12 @@ class ConnectionButton extends HookConsumerWidget {
 
   /// Connects, or sends the user to add a profile when there is none.
   Future<void> _connect(WidgetRef ref) async {
+    if (PlatformUtils.isWindows &&
+        ref.read(ConfigOptions.serviceMode) == ServiceMode.tun &&
+        ref.read(WindowsAppRouting.preferences).needsSelection) {
+      ref.context.goNamed('favoriteApps');
+      return;
+    }
     final dialogs = ref.read(dialogNotifierProvider.notifier);
     if (ref.read(activeProfileProvider).valueOrNull == null) {
       await dialogs.showNoActiveProfile();
@@ -720,4 +759,130 @@ class _ChainBadge extends StatelessWidget {
       ),
     );
   }
+}
+
+class DesktopConnection extends StatelessWidget {
+  const DesktopConnection({
+    super.key,
+    required this.online,
+    required this.mode,
+    required this.status,
+    required this.action,
+    required this.onTap,
+    this.warning = false,
+    this.details,
+    this.detailsLabel = '',
+    this.hop,
+    this.hopLabel = '',
+  });
+  final bool online;
+  final bool warning;
+  final String mode;
+  final String status;
+  final String action;
+  final String detailsLabel;
+  final String hopLabel;
+  final VoidCallback? onTap;
+  final VoidCallback? details;
+  final VoidCallback? hop;
+  @override
+  Widget build(BuildContext context) => DesktopLandscape(
+    online: online,
+    child: LayoutBuilder(
+      builder: (context, box) {
+        final compact = box.maxWidth < 460;
+        final pad = compact ? 20.0 : 32.0;
+        final accent = warning
+            ? const Color(0xffffb69d)
+            : online
+            ? const Color(0xff76f2d6)
+            : const Color(0xffd0d9fc);
+        return Container(
+          width: double.infinity,
+          constraints: BoxConstraints(minHeight: compact ? 192 : 230),
+          padding: EdgeInsets.fromLTRB(pad, pad, box.maxWidth * (compact ? 0.19 : .36), pad),
+          alignment: Alignment.centerLeft,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(
+                    warning
+                        ? Icons.warning_amber_rounded
+                        : online
+                        ? Icons.verified_user_rounded
+                        : Icons.shield_outlined,
+                    color: accent,
+                    size: 18,
+                  ),
+                  const Gap(8),
+                  Text(
+                    mode.toUpperCase(),
+                    style: TextStyle(fontSize: 13, letterSpacing: 1.6, fontWeight: FontWeight.w700, color: accent),
+                  ),
+                ],
+              ),
+              const Gap(8),
+              Semantics(
+                liveRegion: true,
+                child: Text(
+                  status,
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: status.length > 22
+                        ? 19
+                        : compact
+                        ? 26
+                        : 34,
+                    height: 1.16,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: -.75,
+                  ),
+                ),
+              ),
+              const Gap(24),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: online ? const Color(0xffa4f5dc) : Colors.white,
+                      foregroundColor: const Color(0xff152440),
+                      minimumSize: const Size(0, 48),
+                      padding: const EdgeInsets.symmetric(horizontal: 21),
+                      disabledForegroundColor: Colors.white70,
+                      disabledBackgroundColor: Colors.white12,
+                      textStyle: Theme.of(
+                        context,
+                      ).textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w700, fontSize: 15),
+                      shape: const StadiumBorder(),
+                    ),
+                    onPressed: onTap,
+                    icon: const Icon(Icons.power_settings_new_rounded, size: 21),
+                    label: Text(action),
+                  ),
+                  if (details != null)
+                    TextButton(
+                      onPressed: details,
+                      style: TextButton.styleFrom(foregroundColor: Colors.white),
+                      child: Text(detailsLabel),
+                    ),
+                  if (hop != null)
+                    IconButton(
+                      onPressed: hop,
+                      tooltip: hopLabel,
+                      icon: const Icon(Icons.link, color: Colors.white),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        );
+      },
+    ),
+  );
 }

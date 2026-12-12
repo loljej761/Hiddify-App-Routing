@@ -4,6 +4,8 @@ import 'package:flutter/services.dart';
 import 'package:hiddify/core/preferences/general_preferences.dart';
 import 'package:hiddify/core/widget/ambient_motion.dart';
 import 'package:hiddify/features/connection/notifier/connection_notifier.dart';
+import 'package:hiddify/features/windows_tools/control.dart';
+import 'package:hiddify/features/windows_tools/ports.dart';
 import 'package:hiddify/hiddifycore/hiddify_core_service_provider.dart';
 import 'package:hiddify/utils/utils.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
@@ -44,6 +46,7 @@ class WindowNotifier extends _$WindowNotifier with AppLogger {
   }
 
   Future<void> saveWindowState() async {
+    if (Platform.isWindows && ref.read(mini)) return;
     if (await windowManager.isMaximized()) {
       await ref.read(Preferences.windowMaximized.notifier).update(true);
     } else {
@@ -68,7 +71,12 @@ class WindowNotifier extends _$WindowNotifier with AppLogger {
     loggy.debug("window state. silent start: ${silentStart ? "Enabled" : "Disabled"}");
 
     await windowManager.waitUntilReadyToShow(
-      WindowOptions(size: size, center: !isWindowVisible, minimumSize: minimumWindowSize),
+      WindowOptions(
+        size: size,
+        center: !isWindowVisible,
+        minimumSize: minimumWindowSize,
+        titleBarStyle: Platform.isWindows ? TitleBarStyle.hidden : null,
+      ),
     );
     if (isWindowVisible) {
       await windowManager.setPosition(position);
@@ -146,6 +154,7 @@ class WindowNotifier extends _$WindowNotifier with AppLogger {
   }
 
   Future<void> exit() async {
+    if (Platform.isWindows && ref.exists(portPool)) ref.read(portPool).clear();
     // A system VPN belongs to macOS and remains connected after the UI quits.
     // The Disconnect action still explicitly stops it and disables on demand.
     if (!ref.read(hiddifyCoreServiceProvider).core.persistsAfterAppExit) {

@@ -31,6 +31,9 @@ import 'package:hiddify/features/profile/notifier/profiles_update_notifier.dart'
 import 'package:hiddify/features/shortcut/shortcut_wrapper.dart';
 import 'package:hiddify/features/system_tray/notifier/system_tray_notifier.dart';
 import 'package:hiddify/features/window/widget/window_wrapper.dart';
+import 'package:hiddify/features/window/widget/windows_frame.dart';
+import 'package:hiddify/features/windows_tools/control.dart';
+import 'package:hiddify/features/windows_tools/panel.dart';
 import 'package:hiddify/hiddifycore/hiddify_core_service_provider.dart';
 import 'package:hiddify/utils/utils.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -68,7 +71,12 @@ class App extends HookConsumerWidget with WidgetsBindingObserver, PresLogger {
     final router = ref.watch(goRouterNotiferProvider);
     final locale = ref.watch(localePreferencesProvider);
     final themeMode = ref.watch(themePreferencesProvider);
-    final theme = AppTheme(themeMode, locale.preferredFontFamily);
+    final theme = AppTheme(
+      themeMode,
+      locale.preferredFontFamily,
+      PlatformUtils.isWindows ? ref.watch(accent) : 0xff087f7a,
+    );
+    if (PlatformUtils.isWindows) ref.watch(windowsControl);
     final upgrader = ref.watch(upgraderProvider);
     final activeBreakpoint = Breakpoint(context).activeBreakpoint;
 
@@ -203,7 +211,7 @@ class App extends HookConsumerWidget with WidgetsBindingObserver, PresLogger {
                             ? Brightness.light
                             : Brightness.dark,
                       ),
-                      child: child,
+                      child: PlatformUtils.isWindows ? WindowsFrame(child: ControlLayer(child: child)) : child,
                     );
                   },
                 );

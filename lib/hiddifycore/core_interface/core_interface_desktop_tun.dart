@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:grpc/grpc.dart';
 import 'package:hiddify/core/model/directories.dart';
+import 'package:hiddify/features/windows_tools/network.dart';
+import 'package:hiddify/features/windows_tools/router_dns.dart';
 import 'package:hiddify/hiddifycore/core_interface/admin_permission_refused.dart';
 import 'package:hiddify/hiddifycore/core_interface/appimage_service.dart';
 import 'package:hiddify/hiddifycore/core_interface/core_interface.dart';
@@ -118,12 +120,13 @@ class CoreInterfaceDesktopTun extends CoreInterfaceDesktop {
   }
 
   @override
-  Future<void> setOptions(SingboxConfigOption options) async {
+  Future<void> setOptions(SingboxConfigOption requested) async {
+    final options = await RouterDns.resolve(requested);
     _options = options;
     // When admin_bgservice will own TUN, fg must not enable TUN; full settings go in Ensure.
     final adminOwnsTun = useAdminBgService || (options.enableTun && !await _isPrivileged());
     final forFg = adminOwnsTun ? options.copyWith(enableTun: false) : options;
-    final request = ChangeHiddifySettingsRequest(hiddifySettingsJson: jsonEncode(forFg.toJson()));
+    final request = ChangeHiddifySettingsRequest(hiddifySettingsJson: DesktopTraffic.settings(forFg.toJson()));
     _checkResponse(await fgClient.changeHiddifySettings(request));
     // a connection in the engine's process hot reloads there, with these settings
     final engine = engineClient;
@@ -225,7 +228,7 @@ class CoreInterfaceDesktopTun extends CoreInterfaceDesktop {
     final engine = await startEngine() ?? fgClient;
     _checkResponse(
       await engine.changeHiddifySettings(
-        ChangeHiddifySettingsRequest(hiddifySettingsJson: jsonEncode(options.toJson())),
+        ChangeHiddifySettingsRequest(hiddifySettingsJson: DesktopTraffic.settings(options.toJson())),
       ),
     );
     return engine;
@@ -251,7 +254,7 @@ class CoreInterfaceDesktopTun extends CoreInterfaceDesktop {
       EnsureAdminBgServiceRequest(
         configContent: snapshot.$1,
         configName: name,
-        settingsJson: jsonEncode(options.toJson()),
+        settingsJson: DesktopTraffic.settings(options.toJson()),
         resources: resources,
         disableMemoryLimit: disableMemoryLimit,
         ownerPid: pid,
@@ -486,7 +489,7 @@ class CoreInterfaceDesktopTun extends CoreInterfaceDesktop {
     final request = AdminBgStartRequest(
       configContent: snapshot.$1,
       configName: name,
-      settingsJson: jsonEncode(options.toJson()),
+      settingsJson: DesktopTraffic.settings(options.toJson()),
       resources: snapshot.$2,
       disableMemoryLimit: disableMemoryLimit,
       ownerPid: pid,

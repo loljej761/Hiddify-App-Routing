@@ -12,6 +12,26 @@ import 'package:hiddify/hiddifycore/generated/v2/hcore/hcore.pb.dart';
 
 /// The subscription is downloaded in the core first, and here only when the core fails.
 void main() {
+  test('localized Windows socket errors are classified by error code', () {
+    const cases = {
+      1225: DownloadProblem.refused,
+      1231: DownloadProblem.noInternet,
+      1236: DownloadProblem.reset,
+      1460: DownloadProblem.timeout,
+      10061: DownloadProblem.refused,
+      10060: DownloadProblem.timeout,
+      10054: DownloadProblem.reset,
+      10051: DownloadProblem.noInternet,
+      11001: DownloadProblem.dns,
+    };
+    for (final entry in cases.entries) {
+      final error = OSError('Ошибка сети', entry.key);
+      for (final cause in [error, SocketException('Ошибка', osError: error)]) {
+        expect(DownloadProblem.ofDio(DioException(requestOptions: RequestOptions(), error: cause)), entry.value);
+      }
+    }
+  });
+
   late HttpServer server;
   late Directory dir;
   late String tempFilePath;

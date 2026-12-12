@@ -10,6 +10,7 @@ import 'package:hiddify/core/preferences/general_preferences.dart';
 import 'package:hiddify/core/router/dialog/dialog_notifier.dart';
 import 'package:hiddify/core/router/dialog/widgets/admin_bg_service_dialogs.dart';
 import 'package:hiddify/core/utils/exception_handler.dart';
+import 'package:hiddify/features/app_based_routing/model/windows_app_routing.dart';
 import 'package:hiddify/features/connection/model/connection_failure.dart';
 import 'package:hiddify/features/connection/model/connection_status.dart';
 import 'package:hiddify/features/profile/data/profile_data_providers.dart';
@@ -162,6 +163,7 @@ class ConnectionRepositoryImpl with ExceptionHandler, InfraLogger implements Con
     var useAdminBg = false;
     var stripPrivileged = false;
     var needsElevation = false;
+    var rememberWindowsConsent = false;
 
     switch (decision.decision) {
       case hcore.AdminBgServiceDecision.ADMIN_BG_SERVICE_NO:
@@ -180,6 +182,7 @@ class ConnectionRepositoryImpl with ExceptionHandler, InfraLogger implements Con
           if (choice != VpnAdminBgDialogResult.connectWithAdmin) {
             throw const ConnectionFailure.missingPrivilege();
           }
+          rememberWindowsConsent = Platform.isWindows;
         }
         useAdminBg = true;
         needsElevation = true;
@@ -211,7 +214,11 @@ class ConnectionRepositoryImpl with ExceptionHandler, InfraLogger implements Con
         ? (work) async {
             try {
               final ok = await dialogs.runWhileVpnAdminWaiting(work);
-              if (!ok) _adminRefused = true;
+              if (!ok) {
+                _adminRefused = true;
+              } else if (rememberWindowsConsent) {
+                await _persistAdminPreference(profile, UserAdminPreference.preferAdmin);
+              }
               return ok;
             } on AdminPermissionRefused {
               _adminRefused = true;
@@ -328,9 +335,18 @@ class ConnectionRepositoryImpl with ExceptionHandler, InfraLogger implements Con
         loggy.info("service mode changed from ${_serviceMode(before)} to ${_serviceMode(after)}, reconnecting");
         return disconnect().flatMap((_) => connect(activeProfile, disableMemoryLimit));
       }
-      // hot reload when possible, restart otherwise
-      return singbox
-          .reload(profilePathResolver.file(activeProfile.id).path, activeProfile.name, disableMemoryLimit)
+      final path = profilePathResolver.file(activeProfile.id).path;
+      // A VPN hot reload keeps established flows on their previous outbound.
+      // Route changes in Favorites need those flows to reconnect through the new rules.
+      final appRouteChanged =
+          Platform.isWindows &&
+          before != null &&
+          after != null &&
+          after.enableTun &&
+          WindowsAppRouting.routeChanged(before.routeRule, after.routeRule);
+      return (appRouteChanged
+              ? singbox.restart(path, activeProfile.name, disableMemoryLimit)
+              : singbox.reload(path, activeProfile.name, disableMemoryLimit))
           .mapLeft(UnexpectedConnectionFailure.new);
     });
   }
@@ -341,6 +357,18 @@ class ConnectionRepositoryImpl with ExceptionHandler, InfraLogger implements Con
           .mapLeft((l) => ConnectionFailure.invalidConfigOption(null, l))
           .flatMap(
             (overridedOptions) => TaskEither.tryCatch(() async {
+              // An empty Favorites list generates direct-only rules. This guard also
+              // applies to starts from the tray and to restored desktop sessions.
+              if (Platform.isWindows &&
+                  overridedOptions.enableTun &&
+                  ref.read(WindowsAppRouting.preferences).needsSelection) {
+                final ru = ref.read(translationsProvider).requireValue.$meta.locale.languageCode == 'ru';
+                throw ConnectionFailure.invalidConfigOption(
+                  ru
+                      ? 'Откройте «Избранное» и выберите приложения для VPN или верните обычные правила.'
+                      : 'Open Favorites to choose VPN apps or restore standard rules.',
+                );
+              }
               if (!overridedOptions.chainStatus.isOff()) {
                 final isWarpLicenseAgreed = ref.read(Preferences.warpConsentGiven) == true;
                 final isWarpEnabled = [

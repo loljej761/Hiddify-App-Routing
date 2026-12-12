@@ -7,6 +7,7 @@ import 'package:hiddify/core/router/dialog/dialog_notifier.dart';
 import 'package:hiddify/core/router/go_router/go_router_notifier.dart';
 import 'package:hiddify/core/widget/ambient_motion.dart';
 import 'package:hiddify/features/window/notifier/window_notifier.dart';
+import 'package:hiddify/features/windows_tools/control.dart';
 import 'package:hiddify/utils/custom_loggers.dart';
 import 'package:hiddify/utils/platform_utils.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -61,8 +62,16 @@ class _WindowWrapperState extends ConsumerState<WindowWrapper> with WindowListen
       case ActionsAtClosing.ask:
         if (isWindowClosingDialogOpened) return;
         isWindowClosingDialogOpened = true;
-        await ref.read(dialogNotifierProvider.notifier).showWindowClosing();
-        isWindowClosingDialogOpened = false;
+        try {
+          // The main navigator is offstage while the compact view is active.
+          if (PlatformUtils.isWindows && ref.read(mini)) {
+            await ref.read(windowsControl).compact();
+            if (!mounted) return;
+          }
+          await ref.read(dialogNotifierProvider.notifier).showWindowClosing();
+        } finally {
+          isWindowClosingDialogOpened = false;
+        }
 
       case ActionsAtClosing.hide:
         await ref.read(windowNotifierProvider.notifier).hide();

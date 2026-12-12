@@ -8,11 +8,13 @@ import 'package:hiddify/core/model/region.dart';
 import 'package:hiddify/core/utils/exception_handler.dart';
 import 'package:hiddify/core/utils/json_converters.dart';
 import 'package:hiddify/core/utils/preferences_utils.dart';
+import 'package:hiddify/features/app_based_routing/model/windows_app_routing.dart';
 import 'package:hiddify/features/crash_report/notifier/trace_session_notifier.dart';
 import 'package:hiddify/features/log/model/log_level.dart';
 import 'package:hiddify/features/profile/data/profile_parser.dart';
 import 'package:hiddify/features/route_rules/notifier/rules_notifier.dart';
 import 'package:hiddify/features/settings/model/config_option_failure.dart';
+import 'package:hiddify/features/windows_tools/control.dart' as tools;
 import 'package:hiddify/hiddifycore/generated/v2/config/route_rule.pb.dart';
 import 'package:hiddify/singbox/model/singbox_config_enum.dart';
 import 'package:hiddify/singbox/model/singbox_config_option.dart';
@@ -601,6 +603,37 @@ abstract class ConfigOptions {
     // };
 
     final mode = ref.watch(serviceMode);
+    final usualRules = ref.watch(rulesNotifierProvider);
+    final windowsRouting = defaultTargetPlatform == TargetPlatform.windows && mode == ServiceMode.tun
+        ? ref.watch(WindowsAppRouting.preferences)
+        : const WindowsAppRouting();
+    final windows = defaultTargetPlatform == TargetPlatform.windows;
+    final gaming = windows && ref.watch(tools.game);
+    final blockTrackers = windows && ref.watch(tools.privacy);
+    final podkop = (windowsRouting.bySite || windowsRouting.isSelective) && ref.watch(tools.podkop);
+    final routingRules = windowsRouting.effectiveRules([
+      if (blockTrackers)
+        Rule(
+          enabled: true,
+          name: 'Windows · trackers',
+          outbound: Outbound.block,
+          domainSuffixes: [
+            'google-analytics.com',
+            'googletagmanager.com',
+            'doubleclick.net',
+            'app-measurement.com',
+            'mc.yandex.ru',
+            'clarity.ms',
+            'hotjar.com',
+            'segment.io',
+            'adjust.com',
+            'appsflyer.com',
+            'scorecardresearch.com',
+          ],
+        ),
+      for (final r in usualRules)
+        if (blockTrackers) (r.deepCopy()..listOrder = r.listOrder + 1) else r,
+    ], podkop: podkop);
     final level = ref.watch(logLevel);
     // a trace session's end goes with trace only: the session starts before the level changes and
     // ends after it changes back, so each is one change of these options, one reconnect
@@ -611,7 +644,7 @@ abstract class ConfigOptions {
     return SingboxConfigOption(
       region: ref.watch(region).name,
       balancerStrategy: ref.watch(balancerStrategy),
-      defaultProxy: ref.watch(defaultProxy),
+      defaultProxy: gaming ? DefaultProxy.lowest : ref.watch(defaultProxy),
       // blockAds: ref.watch(blockAds),
       useSystemTlsEngine: ref.watch(useSystemTlsEngine),
       executeConfigAsIs: false,
@@ -636,7 +669,7 @@ abstract class ConfigOptions {
       mtu: ref.watch(mtu),
       strictRoute: ref.watch(strictRoute),
       connectionTestUrl: ref.watch(connectionTestUrl),
-      urlTestInterval: ref.watch(urlTestInterval),
+      urlTestInterval: gaming ? const Duration(seconds: 60) : ref.watch(urlTestInterval),
       enableClashApi: ref.watch(enableClashApi),
       clashApiPort: ref.watch(clashApiPort),
       enableTun: mode == ServiceMode.tun || mode == ServiceMode.router,
@@ -649,7 +682,7 @@ abstract class ConfigOptions {
       lanSharingPort: ref.watch(lanSharingPort),
       localProxyAuth: ref.watch(localProxyAuth),
       localProxyInVpn: ref.watch(localProxyInVpn),
-      enableFakeDns: ref.watch(enableFakeDns),
+      enableFakeDns: !podkop && ref.watch(enableFakeDns) && windowsRouting.mode != WindowsAppRoutingMode.selected,
       // enableDnsRouting: ref.watch(enableDnsRouting),
       independentDnsCache: ref.watch(independentDnsCache),
       // mux: SingboxMuxOption(
@@ -701,7 +734,7 @@ abstract class ConfigOptions {
         ),
         profile: SingboxUnblockerProfileOption(id: ref.watch(unblockerProfileId)),
       ),
-      routeRule: RouteRule(rules: ref.watch(rulesNotifierProvider)).toProto3Json()! as Map<String, dynamic>,
+      routeRule: RouteRule(rules: routingRules).toProto3Json()! as Map<String, dynamic>,
     );
   });
 }
