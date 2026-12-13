@@ -1,4 +1,18 @@
-# Changelog
+# История Hiddify App Routing
+
+[Скачать текущую версию](README.md) · [Инструкция](docs/guide.md) · [Все выпуски](https://github.com/loljej761/Hiddify-App-Routing/releases)
+
+| Версия | Системы | Изменения |
+| --- | --- | --- |
+| [r12](https://github.com/loljej761/Hiddify-App-Routing/releases/tag/v5.9.15-r12) | Windows x64, macOS Apple Silicon | Windows получил компактный интерфейс, сортировку программ, подсказки вкладок и обновления. На Mac добавлены выборочная маршрутизация через системный прокси и поиск зависимостей сайтов |
+| [r10](https://github.com/loljej761/Hiddify-App-Routing/releases/tag/v5.9.15-r10) | macOS Apple Silicon | Совместный выбор программ и доменов, исключения и поддержка DNS роутера |
+| [r9](https://github.com/loljej761/Hiddify-App-Routing/releases/tag/v5.9.15-r9) | Windows x64, macOS Apple Silicon | Первый общий тестовый выпуск. На Windows доступны установщик с выбором папки, выборочные правила и совместимость с Podkop |
+
+Изменения промежуточной сборки Windows r11 включены в r12. Отдельного публичного релиза r11 нет.
+
+---
+
+# История исходного клиента Hiddify
 
 ## [0.16.0.dev] - 2024-2-18
 

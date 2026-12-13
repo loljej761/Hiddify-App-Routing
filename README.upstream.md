@@ -1,3 +1,5 @@
+> This page describes the original Hiddify client. [Download Hiddify App Routing for Windows and macOS](README.md) · [Setup guide in Russian](docs/guide.md)
+
 <div dir="ltr" align=center>
 
 [**فارسی 🇮🇷**](README_fa.md) / [**Русский 🇷🇺**](README_ru.md) / [**简体中文 🇨🇳**](README_cn.md) / [**日本語 🇯🇵**](README_ja.md) / [**Português-BR 🇧🇷**](README_br.md)
