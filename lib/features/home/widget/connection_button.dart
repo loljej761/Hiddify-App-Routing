@@ -5,7 +5,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:gap/gap.dart';
-import 'package:go_router/go_router.dart';
 import 'package:hiddify/core/localization/translations.dart';
 import 'package:hiddify/core/preferences/general_preferences.dart';
 import 'package:hiddify/core/router/bottom_sheets/bottom_sheets_notifier.dart';
@@ -28,6 +27,7 @@ import 'package:hiddify/features/proxy/model/connection_health.dart';
 import 'package:hiddify/features/proxy/model/proxy_entity.dart';
 import 'package:hiddify/features/settings/data/config_option_repository.dart';
 import 'package:hiddify/features/stats/notifier/stats_notifier.dart';
+import 'package:hiddify/features/windows_tools/program_dialog.dart';
 import 'package:hiddify/gen/assets.gen.dart';
 import 'package:hiddify/singbox/model/singbox_config_enum.dart';
 import 'package:hiddify/utils/platform_utils.dart';
@@ -83,12 +83,14 @@ class ConnectionButton extends HookConsumerWidget {
     };
     // the speeds the button's light follows while connected, and only them: the core's status
     // comes every second and something in it always changed
-    final (download, upload) = ref.watch(
-      statsNotifierProvider.select((stats) {
-        final s = stats.valueOrNull;
-        return s == null ? (0, 0) : (s.downlink.toInt(), s.uplink.toInt());
-      }),
-    );
+    final (download, upload) = PlatformUtils.isWindows
+        ? (0, 0)
+        : ref.watch(
+            statsNotifierProvider.select((stats) {
+              final s = stats.valueOrNull;
+              return s == null ? (0, 0) : (s.downlink.toInt(), s.uplink.toInt());
+            }),
+          );
 
     // Connected means some server answers; the user's pick or the chain hop can still be down.
     final health = ref.watch(connectionHealthProvider);
@@ -236,8 +238,8 @@ class ConnectionButton extends HookConsumerWidget {
     if (PlatformUtils.isWindows &&
         ref.read(ConfigOptions.serviceMode) == ServiceMode.tun &&
         ref.read(WindowsAppRouting.preferences).needsSelection) {
-      ref.context.goNamed('favoriteApps');
-      return;
+      final context = ref.context;
+      if (!await showProgramDialog(context, ref) || !context.mounted) return;
     }
     final dialogs = ref.read(dialogNotifierProvider.notifier);
     if (ref.read(activeProfileProvider).valueOrNull == null) {
@@ -791,7 +793,12 @@ class DesktopConnection extends StatelessWidget {
     child: LayoutBuilder(
       builder: (context, box) {
         final compact = box.maxWidth < 460;
-        final pad = compact ? 20.0 : 32.0;
+        final small = PlatformUtils.isWindows;
+        final pad = small
+            ? 18.0
+            : compact
+            ? 20.0
+            : 32.0;
         final accent = warning
             ? const Color(0xffffb69d)
             : online
@@ -799,8 +806,16 @@ class DesktopConnection extends StatelessWidget {
             : const Color(0xffd0d9fc);
         return Container(
           width: double.infinity,
-          constraints: BoxConstraints(minHeight: compact ? 192 : 230),
-          padding: EdgeInsets.fromLTRB(pad, pad, box.maxWidth * (compact ? 0.19 : .36), pad),
+          constraints: BoxConstraints(
+            minHeight: small
+                ? 132
+                : compact
+                ? 192
+                : 230,
+          ),
+          padding: small
+              ? EdgeInsets.fromLTRB(pad, 12, box.maxWidth * (compact ? 0.12 : 0.30), 12)
+              : EdgeInsets.fromLTRB(pad, pad, box.maxWidth * (compact ? 0.19 : .36), pad),
           alignment: Alignment.centerLeft,
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -824,7 +839,7 @@ class DesktopConnection extends StatelessWidget {
                   ),
                 ],
               ),
-              const Gap(8),
+              Gap(small ? 4 : 8),
               Semantics(
                 liveRegion: true,
                 child: Text(
@@ -833,7 +848,7 @@ class DesktopConnection extends StatelessWidget {
                     color: Colors.white,
                     fontSize: status.length > 22
                         ? 19
-                        : compact
+                        : small || compact
                         ? 26
                         : 34,
                     height: 1.16,
@@ -842,7 +857,7 @@ class DesktopConnection extends StatelessWidget {
                   ),
                 ),
               ),
-              const Gap(24),
+              Gap(small ? 10 : 24),
               Wrap(
                 spacing: 8,
                 runSpacing: 6,
@@ -852,7 +867,7 @@ class DesktopConnection extends StatelessWidget {
                     style: FilledButton.styleFrom(
                       backgroundColor: online ? const Color(0xffa4f5dc) : Colors.white,
                       foregroundColor: const Color(0xff152440),
-                      minimumSize: const Size(0, 48),
+                      minimumSize: Size(0, small ? 40 : 48),
                       padding: const EdgeInsets.symmetric(horizontal: 21),
                       disabledForegroundColor: Colors.white70,
                       disabledBackgroundColor: Colors.white12,

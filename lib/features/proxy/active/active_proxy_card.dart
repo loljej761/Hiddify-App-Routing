@@ -28,7 +28,8 @@ import 'package:hiddify/utils/custom_loggers.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 class ActiveProxyFooter extends HookConsumerWidget with InfraLogger {
-  const ActiveProxyFooter({super.key});
+  const ActiveProxyFooter({super.key, this.compact = false});
+  final bool compact;
 
   /// Same window as ConnectionButton's held connected look: a brief Disconnected
   /// blip on resume must not collapse this footer or the connect button jumps.
@@ -80,7 +81,11 @@ class ActiveProxyFooter extends HookConsumerWidget with InfraLogger {
     if (card == null) {
       return const SizedBox.shrink();
     }
-    return Card(margin: const EdgeInsets.all(16), clipBehavior: Clip.antiAlias, child: _Steps(card));
+    return Card(
+      margin: compact ? const EdgeInsets.only(top: 6) : const EdgeInsets.all(16),
+      clipBehavior: Clip.antiAlias,
+      child: _Steps(card),
+    );
   }
 }
 

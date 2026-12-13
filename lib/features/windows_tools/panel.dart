@@ -4,10 +4,10 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:go_router/go_router.dart';
 import 'package:hiddify/core/widget/desktop_landscape.dart';
 import 'package:hiddify/features/app_based_routing/model/windows_app_routing.dart';
 import 'package:hiddify/features/app_based_routing/overview/windows_app_picker.dart';
+import 'package:hiddify/features/app_based_routing/overview/windows_app_routing_page.dart';
 import 'package:hiddify/features/common/general_pref_tiles.dart';
 import 'package:hiddify/features/connection/notifier/connection_notifier.dart';
 import 'package:hiddify/features/proxy/active/active_proxy_notifier.dart';
@@ -20,17 +20,18 @@ import 'package:hiddify/features/windows_tools/control.dart';
 import 'package:hiddify/features/windows_tools/maintenance.dart';
 import 'package:hiddify/features/windows_tools/network.dart';
 import 'package:hiddify/features/windows_tools/ports.dart';
+import 'package:hiddify/features/windows_tools/program_dialog.dart';
+import 'package:hiddify/features/windows_tools/route_choices.dart';
 import 'package:hiddify/features/windows_tools/updates.dart';
 import 'package:hiddify/singbox/model/singbox_config_enum.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 Future<void> showWindowsPanel(BuildContext context) async {
-  final chooseApps = await showDialog<bool>(
+  await showDialog<void>(
     context: context,
     builder: (_) => const Dialog.fullscreen(child: WindowsPanel()),
   );
-  if (chooseApps == true && context.mounted) context.goNamed('favoriteApps');
 }
 
 class ControlLayer extends ConsumerWidget {
@@ -233,15 +234,11 @@ class _WindowsPanel extends ConsumerState<WindowsPanel> {
       ...config.favorites(ref.read(WindowsAppRouting.startupApps)),
       ...initial,
     ]);
-    if (options.isEmpty) {
-      note('Сначала добавьте приложения в «Избранное».');
-      return;
-    }
     final result = await showDialog<WindowsAppSelection>(
       context: context,
       builder: (_) => WindowsAppPicker(
         favorites: options,
-        setNames: const [],
+        quick: true,
         initialName: exceptions ? 'Без VPN' : 'Автоподключение',
         initialApps: initial,
         selectionTitle: exceptions ? 'Без VPN' : 'Подключаться при запуске',
@@ -262,74 +259,53 @@ class _WindowsPanel extends ConsumerState<WindowsPanel> {
     if (mounted && ref.read(WindowsAppRouting.preferences) != updated) note('Не удалось сохранить маршрут.');
   }
 
-  Future<void> editList(bool sites) async {
-    final config = ref.read(WindowsAppRouting.preferences);
-    var text = (sites ? config.sites : ref.read(trusted)).join('\n');
-    String? error;
+  Future<void> editSites() async {
+    final current = ref.read(WindowsAppRouting.preferences);
+    final next = await showDialog<WindowsAppRouting>(
+      context: context,
+      builder: (_) => SiteEditor(config: current),
+    );
+    if (next == null || !mounted) return;
+    if (ref.read(WindowsAppRouting.preferences) != current) {
+      note('Правила изменились. Откройте список заново.');
+      return;
+    }
+    await ref.read(WindowsAppRouting.preferences.notifier).update(next);
+    if (mounted && ref.read(WindowsAppRouting.preferences) != next) note('Не удалось сохранить сайты.');
+  }
+
+  Future<void> editWifi() async {
+    var text = ref.read(trusted).join('\n');
     final result = await showDialog<List<String>>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, update) => AlertDialog(
-          title: Text(sites ? 'VPN для сайтов' : 'Доверенные сети Wi-Fi'),
-          scrollable: true,
-          content: SizedBox(
-            width: 420,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  sites
-                      ? 'Вставьте домены или ссылки, по одной в строке. Сохранится только домен. Правило включает поддомены во всех браузерах.'
-                      : 'По одному точному имени сети в строке. Регистр важен.',
-                ),
-                const SizedBox(height: 12),
-                TextFormField(
-                  initialValue: text,
-                  maxLines: 6,
-                  autofocus: true,
-                  decoration: InputDecoration(hintText: sites ? 'example.org' : 'Home', errorText: error),
-                  onChanged: (v) => text = v,
-                ),
-              ],
+      builder: (ctx) => AlertDialog(
+        title: const Text('Доверенные сети Wi-Fi'),
+        scrollable: true,
+        content: SizedBox(
+          width: 420,
+          child: TextFormField(
+            initialValue: text,
+            maxLines: 6,
+            autofocus: true,
+            decoration: const InputDecoration(
+              hintText: 'Home',
+              helperText: 'По одному имени сети в строке. Регистр важен.',
+              helperMaxLines: 2,
             ),
+            onChanged: (v) => text = v,
           ),
-          actions: [
-            if (sites && config.bySite)
-              TextButton(
-                onPressed: () => Navigator.pop(ctx, <String>[]),
-                child: Text(config.combined ? 'Отключить сайты' : 'К обычным правилам'),
-              ),
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Отмена')),
-            FilledButton(
-              onPressed: () {
-                try {
-                  final values = sites
-                      ? siteInput(text)
-                      : text.split('\n').map((s) => s.trim()).where((s) => s.isNotEmpty).toSet().toList();
-                  if (sites && values.isEmpty) throw const FormatException('Введите домен');
-                  Navigator.pop(ctx, values);
-                } on FormatException {
-                  update(() => error = 'Проверьте домен или ссылку');
-                }
-              },
-              child: const Text('Применить'),
-            ),
-          ],
         ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Отмена')),
+          FilledButton(
+            onPressed: () =>
+                Navigator.pop(ctx, text.split('\n').map((s) => s.trim()).where((s) => s.isNotEmpty).toSet().toList()),
+            child: const Text('Применить'),
+          ),
+        ],
       ),
     );
-    if (!mounted || result == null) return;
-    if (sites) {
-      if (result.isEmpty) {
-        final next = ref.read(WindowsAppRouting.preferences).pauseSites();
-        await ref.read(WindowsAppRouting.preferences.notifier).update(next);
-        if (mounted && ref.read(WindowsAppRouting.preferences) != next) note('Не удалось сохранить маршрут.');
-      } else {
-        await route(WindowsAppRoutingMode.sites, result);
-      }
-    } else {
-      await ref.read(trusted.notifier).update(result);
-    }
+    if (mounted && result != null) await ref.read(trusted.notifier).update(result);
   }
 
   Widget item(String title, String hint, IconData icon, VoidCallback? action) => ListTile(
@@ -364,9 +340,8 @@ class _WindowsPanel extends ConsumerState<WindowsPanel> {
     final now = end == null ? DateTime.now() : ref.watch(localTime).valueOrNull ?? DateTime.now();
     final warning = ref.watch(notice);
     final mode = switch (config.mode) {
-      WindowsAppRoutingMode.standard => 'Обычные правила',
-      WindowsAppRoutingMode.selected when config.combined =>
-        'Программы · ${config.selected.length}  +  сайты · ${config.sites.length}',
+      WindowsAppRoutingMode.standard => 'Обычные правила профиля',
+      WindowsAppRoutingMode.selected when config.combined => 'Выборочный VPN',
       WindowsAppRoutingMode.selected => 'Только приложения · ${config.selected.length}',
       WindowsAppRoutingMode.sites => 'Только сайты · ${config.targets.length}',
       WindowsAppRoutingMode.except => 'Все, кроме · ${config.targets.length}',
@@ -439,49 +414,13 @@ class _WindowsPanel extends ConsumerState<WindowsPanel> {
                       icon: const Icon(Icons.close),
                     ),
                   ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(8, 20, 8, 6),
-                  child: Text(
-                    'Маршрутизация',
-                    style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
-                  ),
-                ),
-                Card(
-                  child: Column(
-                    children: [
-                      item(
-                        'VPN для программ',
-                        config.isSelective && config.selected.isNotEmpty
-                            ? config.selected.join(', ')
-                            : 'Выберите из избранного',
-                        Icons.apps_rounded,
-                        () => Navigator.pop(context, true),
-                      ),
-                      item(
-                        'VPN для сайтов',
-                        config.bySite
-                            ? config.sites.join(', ')
-                            : config.sites.isEmpty
-                            ? 'Для всех браузеров'
-                            : 'Выключено · сохранено ${config.sites.length}',
-                        Icons.language,
-                        tun ? () => editList(true) : null,
-                      ),
-                      item(
-                        'Все программы, кроме…',
-                        config.excluding ? config.targets.join(', ') : 'Указать исключения',
-                        Icons.call_split_rounded,
-                        tun ? () => apps(true) : null,
-                      ),
-                      if (config.custom)
-                        item(
-                          'Вернуть обычные правила',
-                          'Программы и сайты сохранятся',
-                          Icons.restore,
-                          () => route(WindowsAppRoutingMode.standard, []),
-                        ),
-                    ],
-                  ),
+                RouteChoices(
+                  config: config,
+                  tun: tun,
+                  programs: () => showProgramDialog(context, ref),
+                  web: editSites,
+                  exceptions: () => apps(true),
+                  reset: () => route(WindowsAppRoutingMode.standard, []),
                 ),
                 const SizedBox(height: 14),
                 Card(
@@ -580,6 +519,16 @@ class _WindowsPanel extends ConsumerState<WindowsPanel> {
                       ]),
                       section('Таймер и автоподключение', Icons.schedule_rounded, [
                         item(
+                          'Наборы и запуск с Windows',
+                          'Управление сохранёнными программами',
+                          Icons.folder_outlined,
+                          () => showDialog<void>(
+                            context: context,
+                            builder: (_) =>
+                                const Dialog(child: SizedBox(width: 600, height: 620, child: WindowsAppRoutingPage())),
+                          ),
+                        ),
+                        item(
                           'Таймер отключения',
                           end == null
                               ? 'Выключен'
@@ -629,12 +578,7 @@ class _WindowsPanel extends ConsumerState<WindowsPanel> {
                           value: ref.watch(onWifi),
                           onChanged: ref.read(onWifi.notifier).update,
                         ),
-                        item(
-                          'Доверенные сети',
-                          'Сохранено · ${ref.watch(trusted).length}',
-                          Icons.wifi,
-                          () => editList(false),
-                        ),
+                        item('Доверенные сети', 'Сохранено · ${ref.watch(trusted).length}', Icons.wifi, editWifi),
                       ]),
                       section('Защита', Icons.shield_outlined, [
                         SwitchListTile(

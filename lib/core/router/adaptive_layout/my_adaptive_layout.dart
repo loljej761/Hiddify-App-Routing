@@ -26,12 +26,7 @@ class MyAdaptiveLayout extends HookConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final t = ref.watch(translationsProvider).requireValue;
-    final actions = _actions(
-      t,
-      showProfilesAction,
-      isMobileBreakpoint,
-      Localizations.localeOf(context).languageCode == 'ru',
-    );
+    final actions = _actions(t, showProfilesAction, isMobileBreakpoint);
     // focus switch management
     final primaryFocusHash = useState<int?>(null);
     final navScopeNode = useFocusScopeNode();
@@ -159,11 +154,10 @@ class MyAdaptiveLayout extends HookConsumerWidget {
     navigationShell.goBranch(index, initialLocation: index == navigationShell.currentIndex);
   }
 
-  List<ShellRouteAction> _actions(Translations t, bool showProfilesAction, bool isMobileBreakpoint, bool russian) => [
+  List<ShellRouteAction> _actions(Translations t, bool showProfilesAction, bool isMobileBreakpoint) => [
     ShellRouteAction(Icons.power_settings_new_rounded, t.pages.home.title),
     if (showProfilesAction && !isMobileBreakpoint) ShellRouteAction(Icons.view_list_rounded, t.pages.profiles.title),
     ShellRouteAction(Icons.settings_rounded, t.pages.settings.title),
-    if (PlatformUtils.isWindows) ShellRouteAction(Icons.push_pin_outlined, russian ? 'Избранное' : 'Favorites'),
     if (!isMobileBreakpoint) ShellRouteAction(Icons.description_rounded, t.pages.logs.title),
     if (!isMobileBreakpoint) ShellRouteAction(Icons.info_rounded, t.pages.about.title),
   ];
@@ -191,7 +185,6 @@ class DesktopDock extends StatelessWidget {
     Icons.power_settings_new_rounded: Icons.home_outlined,
     Icons.view_list_rounded: Icons.layers_outlined,
     Icons.settings_rounded: Icons.settings_outlined,
-    Icons.push_pin_outlined: Icons.star_outline_rounded,
     Icons.description_rounded: Icons.article_outlined,
     Icons.info_rounded: Icons.info_outline_rounded,
   };

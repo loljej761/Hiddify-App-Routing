@@ -116,7 +116,7 @@ class _Maintenance extends ConsumerState<MaintenanceSection> {
       if (!live) lines.add('VPN выключен. Проверяется текущая сеть.');
       if (config.custom && !tun) lines.add('Правила программ и сайтов требуют режима VPN (TUN).');
       if (config.needsSelection) {
-        lines.add('В «Избранном» нет выбранных программ. Выберите программу или обычный режим.');
+        lines.add('Откройте «Программы» и выберите приложения или верните обычные правила.');
       }
       if (router) {
         lines.add(
@@ -190,6 +190,7 @@ class _Maintenance extends ConsumerState<MaintenanceSection> {
         if (live && routes != null)
           for (final row in (routes!.entries.toList()..sort((a, b) => b.value.compareTo(a.value))).take(60))
             ListTile(dense: true, title: Text(row.key), trailing: Text(row.value.toString())),
+        const RouteSlots(),
         if (profile is RemoteProfileEntity) ...[
           ListTile(
             title: const Text('Расписание обновления профиля'),
@@ -222,6 +223,107 @@ class _Maintenance extends ConsumerState<MaintenanceSection> {
           ),
         ] else
           const ListTile(title: Text('Обновление по расписанию доступно для профилей по ссылке.')),
+      ],
+    );
+  }
+}
+
+class RouteSlots extends ConsumerWidget {
+  const RouteSlots({super.key});
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final slots = ref.watch(routePresets);
+    final current = ref.watch(WindowsAppRouting.preferences);
+    final tun = ref.watch(ConfigOptions.serviceMode) == ServiceMode.tun;
+    Future<void> change(String name, String action) async {
+      final saved = slots[name];
+      if (action == 'apply' && saved != null) {
+        if (!tun) {
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(const SnackBar(content: Text('Включите режим VPN (TUN), чтобы применить профиль.')));
+          return;
+        }
+        final next = loadRoute(saved, current);
+        await ref.read(WindowsAppRouting.preferences.notifier).update(next);
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                ref.read(WindowsAppRouting.preferences) == next
+                    ? 'Применён профиль «$name»'
+                    : 'Не удалось сохранить маршрут.',
+              ),
+            ),
+          );
+        }
+        return;
+      }
+      if (saved != null) {
+        final ok = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: Text(action == 'delete' ? 'Удалить «$name»?' : 'Заменить «$name» текущими правилами?'),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Отмена')),
+              FilledButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: Text(action == 'delete' ? 'Удалить' : 'Заменить'),
+              ),
+            ],
+          ),
+        );
+        if (ok != true || !context.mounted) return;
+      }
+      final entries = {...slots};
+      if (action == 'delete') {
+        entries.remove(name);
+      } else {
+        entries[name] = encodeRoute(current);
+      }
+      await ref.read(routePresets.notifier).update(entries);
+    }
+
+    return ExpansionTile(
+      title: const Text('Профили маршрутизации'),
+      subtitle: const Text('Сохраните текущие программы, сайты и режим вместе.'),
+      children: [
+        for (final name in routeSlots)
+          Builder(
+            builder: (ctx) {
+              final saved = slots[name];
+              final route = saved == null ? null : WindowsAppRouting.decode(saved);
+              final active = saved != null && saved == encodeRoute(current) && tun;
+              final label = route == null
+                  ? 'Сохранить текущие правила'
+                  : route.excluding
+                  ? 'Исключения · ${route.targets.length}'
+                  : !route.custom
+                  ? 'Обычные правила'
+                  : 'Программы · ${route.isSelective ? route.selected.length : 0}   Сайты · ${route.bySite ? route.targets.length : 0}';
+              return ListTile(
+                title: Text(name),
+                subtitle: Text(label),
+                leading: Icon(active ? Icons.check_circle : Icons.folder_outlined),
+                onTap: saved == null && current.needsSelection
+                    ? null
+                    : () => change(name, saved == null ? 'save' : 'apply'),
+                trailing: saved == null
+                    ? const Icon(Icons.add)
+                    : PopupMenuButton<String>(
+                        onSelected: (s) => change(name, s),
+                        itemBuilder: (_) => [
+                          PopupMenuItem(
+                            value: 'save',
+                            enabled: !current.needsSelection,
+                            child: const Text('Сохранить текущие правила'),
+                          ),
+                          const PopupMenuItem(value: 'delete', child: Text('Удалить')),
+                        ],
+                      ),
+              );
+            },
+          ),
       ],
     );
   }

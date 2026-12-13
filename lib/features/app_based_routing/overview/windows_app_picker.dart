@@ -1,19 +1,25 @@
 import 'dart:async';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:hiddify/features/app_based_routing/data/windows_processes.dart';
 import 'package:hiddify/features/app_based_routing/model/windows_app_routing.dart';
 import 'package:hiddify/features/windows_tools/app_icon.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
-typedef WindowsAppSelection = ({String name, List<String> apps});
+typedef WindowsAppSelection = ({String name, List<String> apps, List<String> pins});
 
 /// Stages all changes locally. A cancelled dialog never writes preferences.
 class WindowsAppPicker extends StatefulWidget {
   const WindowsAppPicker({
     super.key,
     required this.favorites,
+    this.quick = false,
+    this.initialPins = const [],
+    this.allowEmpty = false,
+    this.emptyHint,
+    this.hint,
     this.setNames,
     this.initialName,
     this.selectionTitle,
@@ -21,6 +27,11 @@ class WindowsAppPicker extends StatefulWidget {
     this.loadApps = runningWindowsApps,
   });
 
+  final bool quick;
+  final List<String> initialPins;
+  final bool allowEmpty;
+  final String? emptyHint;
+  final String? hint;
   final List<String> favorites;
   final Iterable<String>? setNames;
   final String? initialName;
@@ -37,6 +48,7 @@ class _WindowsAppPickerState extends State<WindowsAppPicker> {
   final search = TextEditingController();
   late final favorites = {for (final app in widget.favorites) app.toLowerCase(): app};
   late final selected = {for (final app in widget.initialApps) app.toLowerCase(): app};
+  late final pins = WindowsAppRouting.uniqueApps(widget.initialPins);
   final added = <String, String>{};
   List<String> running = [];
   bool scanning = false;
@@ -75,7 +87,9 @@ class _WindowsAppPickerState extends State<WindowsAppPicker> {
   }
 
   void _add(Iterable<String> names) {
-    final apps = WindowsAppRouting.uniqueApps(names).where((name) => !favorites.containsKey(name.toLowerCase()));
+    final apps = WindowsAppRouting.uniqueApps(
+      names,
+    ).where((name) => widget.quick || !favorites.containsKey(name.toLowerCase()));
     if (apps.isEmpty) {
       _message(tr('Выберите новый файл .exe.', 'Choose a new .exe file.'));
       return;
@@ -133,10 +147,19 @@ class _WindowsAppPickerState extends State<WindowsAppPicker> {
         ? WindowsAppRouting.uniqueApps([...widget.favorites, ...widget.initialApps])
         : WindowsAppRouting.uniqueApps([
             ...added.values,
+            if (widget.quick) ...[...widget.favorites, ...pins],
             ...running,
             ...selected.values,
-          ]).where((app) => !favorites.containsKey(app.toLowerCase())).toList();
+          ]).where((app) => widget.quick || !favorites.containsKey(app.toLowerCase())).toList();
+    final pinsByKey = {for (final app in pins) app.toLowerCase(): app};
+    final rank = {for (final (i, app) in pins.indexed) app.toLowerCase(): i};
     candidates.sort((a, b) {
+      if (widget.quick) {
+        final order = (rank[a.toLowerCase()] ?? pins.length).compareTo(rank[b.toLowerCase()] ?? pins.length);
+        if (order != 0) return order;
+        final activeA = widget.initialApps.contains(a);
+        if (activeA != widget.initialApps.contains(b)) return activeA ? -1 : 1;
+      }
       final first = added.containsKey(a.toLowerCase());
       final second = added.containsKey(b.toLowerCase());
       if (first != second) return first ? -1 : 1;
@@ -146,8 +169,77 @@ class _WindowsAppPickerState extends State<WindowsAppPicker> {
       final key = app.toLowerCase();
       return key.contains(query) && (!onlySelected || selected.containsKey(key));
     }).toList();
-    final valid = selected.isNotEmpty && !picking && (!editing || (name.isNotEmpty && !duplicate));
+    final valid =
+        (selected.isNotEmpty || widget.allowEmpty || (widget.quick && !listEquals(pins, widget.initialPins))) &&
+        !picking &&
+        (!editing || (name.isNotEmpty && !duplicate));
     final colors = Theme.of(context).colorScheme;
+    Widget buildItem(BuildContext context, int index) {
+      final app = visible[index];
+      final key = app.toLowerCase();
+      final tile = CheckboxListTile(
+        key: ValueKey(key),
+        dense: true,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 6),
+        secondary: UncontrolledProviderScope(
+          container: ProviderScope.containerOf(context, listen: false),
+          child: AppIcon(app),
+        ),
+        title: Text(
+          widget.quick ? app.substring(0, app.length - 4) : app,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+        value: selected.containsKey(key),
+        onChanged: (value) => setState(() {
+          if (value == true) {
+            selected[key] = app;
+          } else {
+            selected.remove(key);
+          }
+        }),
+      );
+
+      if (!widget.quick) return tile;
+      final pinned = rank.containsKey(key);
+      return Row(
+        key: ValueKey('row-$key'),
+        children: [
+          SizedBox(
+            width: 28,
+            child: pinned
+                ? ReorderableDragStartListener(
+                    index: index,
+                    child: MouseRegion(
+                      cursor: SystemMouseCursors.grab,
+                      child: Tooltip(
+                        message: tr('Перетащите для сортировки', 'Drag to reorder'),
+                        child: Icon(Icons.drag_indicator_rounded, size: 19, color: colors.onSurfaceVariant),
+                      ),
+                    ),
+                  )
+                : null,
+          ),
+          Expanded(child: tile),
+          IconButton(
+            tooltip: pinned ? tr('Открепить $app', 'Unpin $app') : tr('Закрепить $app', 'Pin $app'),
+            icon: Icon(
+              pinned ? Icons.push_pin_rounded : Icons.push_pin_outlined,
+              size: 18,
+              color: pinned ? colors.primary : colors.onSurfaceVariant,
+            ),
+            onPressed: () => setState(() {
+              if (pinned) {
+                pins.removeAt(rank[key]!);
+              } else {
+                pins.add(app);
+              }
+            }),
+          ),
+        ],
+      );
+    }
+
     return Dialog(
       insetPadding: const EdgeInsets.all(16),
       child: SizedBox(
@@ -178,7 +270,12 @@ class _WindowsAppPickerState extends State<WindowsAppPicker> {
                   ),
                 ],
               ),
-              if (widget.selectionTitle != null)
+              if (widget.hint != null)
+                Text(
+                  selected.isEmpty && widget.emptyHint != null ? widget.emptyHint! : widget.hint!,
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(color: colors.onSurfaceVariant),
+                )
+              else if (widget.selectionTitle != null)
                 const SizedBox.shrink()
               else if (editing) ...[
                 const SizedBox(height: 8),
@@ -296,28 +393,30 @@ class _WindowsAppPickerState extends State<WindowsAppPicker> {
                           textAlign: TextAlign.center,
                         ),
                       )
-                    : ListView.builder(
+                    : widget.quick
+                    ? ReorderableListView.builder(
                         itemCount: visible.length,
-                        itemBuilder: (_, index) {
-                          final app = visible[index];
-                          final key = app.toLowerCase();
-                          return CheckboxListTile(
-                            key: ValueKey(key),
-                            dense: true,
-                            contentPadding: const EdgeInsets.symmetric(horizontal: 6),
-                            secondary: AppIcon(app),
-                            title: Text(app, maxLines: 1, overflow: TextOverflow.ellipsis),
-                            value: selected.containsKey(key),
-                            onChanged: (value) => setState(() {
-                              if (value == true) {
-                                selected[key] = app;
-                              } else {
-                                selected.remove(key);
-                              }
-                            }),
-                          );
+                        buildDefaultDragHandles: false,
+                        onReorder: (from, to) {
+                          final shown = visible
+                              .where((app) => rank.containsKey(app.toLowerCase()))
+                              .map((e) => e.toLowerCase())
+                              .toList();
+                          if (from >= shown.length) return;
+                          if (to > from) to--;
+                          final moving = shown.removeAt(from);
+                          shown.insert(to.clamp(0, shown.length), moving);
+                          var i = 0;
+                          final slots = shown.toSet();
+                          setState(() {
+                            for (var j = 0; j < pins.length; j++) {
+                              if (slots.contains(pins[j].toLowerCase())) pins[j] = pinsByKey[shown[i++]]!;
+                            }
+                          });
                         },
-                      ),
+                        itemBuilder: buildItem,
+                      )
+                    : ListView.builder(itemCount: visible.length, itemBuilder: buildItem),
               ),
               const SizedBox(height: 8),
               Wrap(
@@ -327,9 +426,18 @@ class _WindowsAppPickerState extends State<WindowsAppPicker> {
                   const SizedBox(width: 8),
                   FilledButton(
                     onPressed: valid
-                        ? () => Navigator.pop(context, (name: name, apps: selected.values.toList()))
+                        ? () =>
+                              Navigator.pop(context, (name: name, apps: selected.values.toList(), pins: pins.toList()))
                         : null,
-                    child: Text(editing ? tr('Сохранить', 'Save') : tr('Добавить', 'Add')),
+                    child: Text(
+                      widget.quick
+                          ? (selected.isEmpty && widget.allowEmpty
+                                ? tr('Отключить', 'Disable')
+                                : tr('Сохранить', 'Save'))
+                          : editing
+                          ? tr('Сохранить', 'Save')
+                          : tr('Добавить', 'Add'),
+                    ),
                   ),
                 ],
               ),

@@ -130,6 +130,7 @@ class WinRelease {
 
 // Settings only. No account data, server URLs, passwords, Wi-Fi names or logs.
 const _keys = [
+  'windows-route-presets',
   'windows-app-routing',
   'windows-app-routing-sets',
   'windows-vpn-at-login-apps',
@@ -229,6 +230,7 @@ class _Updates extends ConsumerState<UpdateSection> {
     ref.invalidate(WindowsAppRouting.preferences);
     ref.invalidate(WindowsAppRouting.savedSets);
     ref.invalidate(WindowsAppRouting.startupApps);
+    ref.invalidate(routePresets);
     ref.invalidate(keyPair);
     ref.invalidate(accent);
     ref.invalidate(podkop);

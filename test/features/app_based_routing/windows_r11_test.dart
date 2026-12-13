@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hiddify/core/preferences/preferences_provider.dart';
+import 'package:hiddify/features/app_based_routing/model/windows_app_routing.dart';
 import 'package:hiddify/features/windows_tools/control.dart';
 import 'package:hiddify/features/windows_tools/maintenance.dart';
 import 'package:hiddify/features/windows_tools/network.dart';
@@ -9,6 +10,24 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
+  test('work and browser routes keep independent programs and sites', () {
+    const games = WindowsAppRouting(
+      mode: WindowsAppRoutingMode.selected,
+      selected: ['Game.exe'],
+      targets: ['games.example'],
+    );
+    const work = WindowsAppRouting(
+      mode: WindowsAppRoutingMode.selected,
+      selected: ['Mail.exe'],
+      targets: ['work.example'],
+    );
+    final loaded = loadRoute(encodeRoute(games), work);
+    expect(loaded.targets, ['games.example']);
+    expect(loaded.selected, ['Game.exe']);
+    expect(loaded.pinned, containsAll(['Game.exe', 'Mail.exe']));
+    expect(loadRoute(encodeRoute(work), loaded).sites, ['work.example']);
+  });
+
   test('paste keeps only valid domains, including bare hosts and links', () {
     expect(siteInput('Example.org,*.example.net https://EXAMPLE.org/p?x=3#page example.net:443/path'), [
       'example.org',

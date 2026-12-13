@@ -378,8 +378,8 @@ class ConnectionRepositoryImpl with ExceptionHandler, InfraLogger implements Con
                 final ru = ref.read(translationsProvider).requireValue.$meta.locale.languageCode == 'ru';
                 throw ConnectionFailure.invalidConfigOption(
                   ru
-                      ? 'Откройте «Избранное» и выберите приложения для VPN или верните обычные правила.'
-                      : 'Open Favorites to choose VPN apps or restore standard rules.',
+                      ? 'Откройте «Панель VPN» → «Программы» и выберите приложения или верните обычные правила.'
+                      : 'Open VPN controls and choose apps or restore standard rules.',
                 );
               }
               if (!overridedOptions.chainStatus.isOff()) {

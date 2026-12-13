@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:hiddify/core/utils/preferences_utils.dart';
@@ -15,6 +16,27 @@ import 'package:hiddify/features/window/notifier/window_notifier.dart';
 import 'package:hiddify/singbox/model/singbox_config_enum.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:window_manager/window_manager.dart';
+
+const routeSlots = ['Игры', 'Работа', 'Браузер'];
+final routePresets = PreferencesNotifier.create<Map<String, String>, String>(
+  'windows-route-presets',
+  const {},
+  mapTo: jsonEncode,
+  mapFrom: (raw) => (jsonDecode(raw) as Map).cast<String, String>(),
+);
+String encodeRoute(WindowsAppRouting route) =>
+    jsonEncode({'mode': route.mode.name, 'selected': route.selected, 'targets': route.targets, 'sites': route.sites});
+WindowsAppRouting loadRoute(String data, WindowsAppRouting current) {
+  final saved = WindowsAppRouting.decode(data);
+  if (saved.needsSelection || (saved.bySite && saved.targets.isEmpty)) throw const FormatException();
+  return WindowsAppRouting(
+    mode: saved.mode,
+    selected: saved.selected,
+    targets: saved.targets,
+    savedSites: saved.sites,
+    pinned: WindowsAppRouting.uniqueApps([...current.pinned, ...current.selected, ...saved.selected]),
+  );
+}
 
 final keyPair = PreferencesNotifier.create<String, String>(
   'windows-shortcuts',

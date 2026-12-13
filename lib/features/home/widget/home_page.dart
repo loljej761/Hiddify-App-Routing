@@ -17,6 +17,7 @@ import 'package:hiddify/features/proxy/active/active_proxy_card.dart';
 import 'package:hiddify/features/proxy/active/active_proxy_delay_indicator.dart';
 import 'package:hiddify/features/settings/data/config_option_repository.dart';
 import 'package:hiddify/features/windows_tools/panel.dart';
+import 'package:hiddify/features/windows_tools/tab_bridge.dart';
 import 'package:hiddify/gen/assets.gen.dart';
 import 'package:hiddify/singbox/model/singbox_config_enum.dart';
 import 'package:hiddify/utils/platform_utils.dart';
@@ -28,6 +29,7 @@ class HomePage extends HookConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    if (PlatformUtils.isWindows) TabBridge.instance.startOnce();
     final theme = Theme.of(context);
     final t = ref.watch(translationsProvider).requireValue;
     // final hasAnyProfile = ref.watch(hasAnyProfileProvider);
@@ -51,10 +53,12 @@ class HomePage extends HookConsumerWidget {
                 ),
               ),
         delay: const ActiveProxyDelayIndicator(),
-        footer: const ActiveProxyFooter(),
+        footer: ActiveProxyFooter(compact: PlatformUtils.isWindows),
         routing: const DesktopRoutingShortcut(),
         settings: Card(
           child: ListTile(
+            contentPadding: PlatformUtils.isWindows ? const EdgeInsets.symmetric(horizontal: 12) : null,
+            horizontalTitleGap: PlatformUtils.isWindows ? 10 : null,
             leading: const DesktopGlyph(Icons.tune_rounded),
             title: Text(t.pages.home.quickSettings, maxLines: 1, overflow: TextOverflow.ellipsis),
             subtitle: Text(
@@ -307,12 +311,18 @@ class DesktopRoutingShortcut extends ConsumerWidget {
     final systemProxy = PlatformUtils.isMacOS && service == ServiceMode.systemProxy;
     final count = systemProxy && mac?.mode == MacMode.selected ? ref.watch(siteDependencies).sources.length : 0;
     final title = ru ? 'Панель VPN' : 'VPN controls';
-    final subtitle = !supportsRules || !routing.custom ? (ru ? 'Программы и сайты' : 'Apps and sites') : label;
+    final subtitle = PlatformUtils.isWindows && ru && !supportsRules
+        ? 'Режим прокси'
+        : !supportsRules || !routing.custom
+        ? (ru ? 'Программы и сайты' : 'Apps and sites')
+        : label;
     final details = !supportsRules || !routing.custom || apps.isEmpty ? label : apps.join(', ');
     return Card(
       child: Tooltip(
         message: systemProxy ? "${ru ? 'Системный прокси' : 'System proxy'}\n$details" : details,
         child: ListTile(
+          contentPadding: PlatformUtils.isWindows ? const EdgeInsets.symmetric(horizontal: 12) : null,
+          horizontalTitleGap: PlatformUtils.isWindows ? 10 : null,
           leading: DesktopGlyph(Icons.alt_route_rounded, active: supportsRules && routing.custom),
           title: Text(
             systemProxy ? "$title · ${ru ? 'Прокси' : 'Proxy'}" : title,
@@ -396,10 +406,11 @@ class DesktopHome extends StatelessWidget {
             constraints: const BoxConstraints(maxWidth: 856),
             child: LayoutBuilder(
               builder: (context, box) {
-                final wide = box.maxWidth >= 680 && MediaQuery.textScalerOf(context).scale(14) <= 16;
-                final pad = box.maxWidth < 500 ? 16.0 : 28.0;
+                final small = PlatformUtils.isWindows;
+                final wide = box.maxWidth >= (small ? 536 : 680) && MediaQuery.textScalerOf(context).scale(14) <= 16;
+                final pad = small || box.maxWidth < 500 ? 16.0 : 28.0;
                 return SingleChildScrollView(
-                  padding: EdgeInsets.fromLTRB(pad, PlatformUtils.isWindows ? 0 : 18, pad, 28),
+                  padding: EdgeInsets.fromLTRB(pad, small ? 0 : 18, pad, small ? 8 : 28),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
@@ -436,28 +447,30 @@ class DesktopHome extends StatelessWidget {
                             ),
                         ],
                       ),
-                      const Gap(18),
+                      Gap(small ? 10 : 18),
                       connection,
                       if (delay != null) Center(child: delay),
                       if (footer != null) footer!,
-                      const Gap(18),
-                      Text(
-                        profileLabel,
-                        style: theme.textTheme.titleSmall?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
-                          fontWeight: FontWeight.w700,
+                      if (!small) ...[
+                        const Gap(18),
+                        Text(
+                          profileLabel,
+                          style: theme.textTheme.titleSmall?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
-                      ),
+                      ],
                       const Gap(8),
-                      profile,
-                      const Gap(12),
+                      Semantics(label: small ? profileLabel : null, child: profile),
+                      Gap(small ? 6 : 12),
                       if (wide && routing != null)
                         IntrinsicHeight(
                           child: Row(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
                               Expanded(child: routing!),
-                              const Gap(14),
+                              Gap(small ? 8 : 14),
                               Expanded(child: settings),
                             ],
                           ),

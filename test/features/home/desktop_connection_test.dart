@@ -1,9 +1,45 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hiddify/features/home/widget/connection_button.dart';
 import 'package:hiddify/features/home/widget/home_page.dart';
 
 void main() {
+  testWidgets('Windows default size fits connected controls beside the rail', (tester) async {
+    tester.view.physicalSize = const Size(620, 504);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Padding(
+          padding: const EdgeInsets.only(top: 32, left: 76),
+          child: DesktopHome(
+            title: 'Hiddify',
+            addLabel: 'Добавить профиль',
+            onAdd: () {},
+            profileLabel: 'Профиль',
+            connection: DesktopConnection(
+              online: true,
+              mode: 'VPN',
+              status: 'Подключено',
+              action: 'Отключить',
+              onTap: () {},
+            ),
+            delay: const SizedBox(height: 36),
+            footer: const SizedBox(height: 84),
+            profile: const SizedBox(height: 68),
+            routing: const SizedBox(height: 72, child: Text('Панель VPN')),
+            settings: const SizedBox(height: 72, child: Text('Быстрые настройки')),
+          ),
+        ),
+      ),
+    );
+    expect(tester.getTopLeft(find.text('Панель VPN')).dy, tester.getTopLeft(find.text('Быстрые настройки')).dy);
+    expect(tester.getSize(find.byType(DesktopConnection)).height, lessThan(155));
+    expect(tester.getTopLeft(find.text('Быстрые настройки')).dy + 72, lessThanOrEqualTo(504));
+    expect(tester.takeException(), isNull);
+  }, skip: !Platform.isWindows);
   testWidgets('desktop actions stay reachable in a narrow window with enlarged text', (tester) async {
     tester.view.physicalSize = const Size(340, 620);
     tester.view.devicePixelRatio = 1;

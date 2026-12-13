@@ -95,7 +95,7 @@ void wakeAmbientMotion() {
 /// Each loop that ran on its own ticker asked for a frame at every refresh of the screen, 60 to 120
 /// a second, for as long as the app stayed connected; a small orbit was enough to keep a fast
 /// laptop's app at a fifth of a core. They all move slowly, so they now share this timer and step
-/// together, at the fastest rate one of them asks for (the connect button's light, 30 fps or less),
+/// together at an adaptive rate,
 /// and draw in the same frames.
 ///
 /// It steps no faster than the device affords its frames ([FrameLoad]). Drawing without a graphics
@@ -115,7 +115,17 @@ abstract final class AmbientClock {
   static Duration? _interval;
 
   /// The rates the frames can be afforded at, fastest first; measured while the clock runs.
-  static final _load = FrameLoad(const [lively, decoration, Duration(milliseconds: 66), Duration(milliseconds: 100)]);
+  static final _windows = defaultTargetPlatform == TargetPlatform.windows;
+  static const _smooth = Duration(milliseconds: 16);
+  static final _load = _windows
+      ? FrameLoad(const [
+          _smooth,
+          Duration(milliseconds: 20),
+          Duration(milliseconds: 25),
+          lively,
+          decoration,
+        ], cpuShare: .35)
+      : FrameLoad(const [lively, decoration, Duration(milliseconds: 66), Duration(milliseconds: 100)]);
   static var _measuring = false;
 
   /// Seconds since the app started; what every loop takes its phase from, so they keep in step.
@@ -125,7 +135,9 @@ abstract final class AmbientClock {
   /// less often than [interval] where the device cannot afford the frames, and not at all while
   /// the app cannot be seen ([appSeen]).
   static VoidCallback subscribe(Duration interval, VoidCallback onTick) {
-    final tick = (interval: interval, onTick: onTick);
+    // Keep Windows status indicators responsive without waking a hidden window.
+    final request = _windows && (interval == decoration || interval == lively) ? _smooth : interval;
+    final tick = (interval: request, onTick: onTick);
     _ticks.add(tick);
     _retime();
     return () {

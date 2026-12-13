@@ -15,9 +15,14 @@ $ErrorActionPreference='SilentlyContinue'
 Add-Type -AssemblyName System.Drawing
 $session=[Diagnostics.Process]::GetCurrentProcess().SessionId
 $seen=@{}
-foreach($proc in Get-Process){
- if($proc.SessionId -ne $session){continue}
- $path=$proc.Path
+$paths=@(foreach($proc in Get-Process){if($proc.SessionId -eq $session){$proc.Path}})
+foreach($key in 'HKCU:\Software\Microsoft\Windows\CurrentVersion\App Paths','HKLM:\Software\Microsoft\Windows\CurrentVersion\App Paths'){
+ $paths+=@(foreach($app in Get-ChildItem -LiteralPath $key){$app.GetValue('')})
+}
+foreach($entry in $paths){
+ if($entry -isnot [string]){continue}
+ $path=$entry.Trim('"')
+ if($path -notmatch '\.exe$'){continue}
  if(!$path -or $path -notmatch '^[a-zA-Z]:\\' -or $seen.Count -ge 160){continue}
  $name=[IO.Path]::GetFileName($path)
  if($seen.ContainsKey($name)){continue}

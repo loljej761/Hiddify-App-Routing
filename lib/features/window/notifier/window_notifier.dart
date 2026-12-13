@@ -15,8 +15,8 @@ import 'package:window_manager/window_manager.dart';
 
 part 'window_notifier.g.dart';
 
-const minimumWindowSize = Size(368, 568);
-const defaultWindowSize = Size(868, 668);
+final minimumWindowSize = Platform.isWindows ? const Size(368, 440) : const Size(368, 568);
+final defaultWindowSize = Platform.isWindows ? const Size(620, 504) : const Size(868, 668);
 
 @Riverpod(keepAlive: true)
 class WindowNotifier extends _$WindowNotifier with AppLogger {
@@ -60,6 +60,15 @@ class WindowNotifier extends _$WindowNotifier with AppLogger {
   }
 
   Future<void> initWindowState() async {
+    // Migrate oversized saved windows once. Later manual resizes always win.
+    if (Platform.isWindows && !ref.read(Preferences.compactWindowApplied)) {
+      final previous = ref.read(Preferences.windowSize);
+      if (previous.width * previous.height > defaultWindowSize.width * defaultWindowSize.height) {
+        await ref.read(Preferences.windowSize.notifier).update(defaultWindowSize);
+      }
+      await ref.read(Preferences.windowMaximized.notifier).update(false);
+      await ref.read(Preferences.compactWindowApplied.notifier).update(true);
+    }
     final isMaximized = ref.read(Preferences.windowMaximized);
     loggy.debug("window state. maximized: $isMaximized");
     final size = ref.read(Preferences.windowSize);

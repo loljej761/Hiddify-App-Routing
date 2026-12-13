@@ -52,6 +52,7 @@ abstract class Preferences {
     <String>[],
   );
 
+  static final compactWindowApplied = PreferencesNotifier.create<bool, bool>('windows_compact_size_v1', false);
   static final windowMaximized = PreferencesNotifier.create<bool, bool>("window_maximized", false);
 
   /// Whether the proxy list shows the sleeping proxies keep top leaves at rest: open at first, then as the
