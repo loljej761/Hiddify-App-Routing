@@ -4,14 +4,14 @@ VPN-клиент для Windows и Mac с выбором программ и с�
 
 Это независимый форк [Hiddify App 5.9.15](https://github.com/hiddify/hiddify-app/tree/v5.9.15). **Понадобится свой профиль или ссылка на подписку.** Серверов в комплекте нет.
 
-## Скачать r12
+## Скачать Windows r13 и macOS r12
 
-[Тестовый выпуск для обеих систем](https://github.com/loljej761/Hiddify-App-Routing/releases/tag/v5.9.15-r12) · [Контрольные суммы SHA-256](https://github.com/loljej761/Hiddify-App-Routing/releases/download/v5.9.15-r12/SHA256SUMS.txt) · [Все версии](https://github.com/loljej761/Hiddify-App-Routing/releases)
+[Тестовый выпуск Windows](https://github.com/loljej761/Hiddify-App-Routing/releases/tag/v5.9.15-r13) · [SHA-256 для Windows](https://github.com/loljej761/Hiddify-App-Routing/releases/download/v5.9.15-r13/SHA256SUMS.txt) · [Все версии](https://github.com/loljej761/Hiddify-App-Routing/releases)
 
 | Система | Скачать | Когда выбирать |
 | --- | --- | --- |
-| Windows x64 | **[Установщик EXE](https://github.com/loljej761/Hiddify-App-Routing/releases/download/v5.9.15-r12/Hiddify-App-Routing-Setup-x64.exe)** | Для обычной установки. Можно выбрать папку и создать ярлык |
-| Windows x64 | [Portable ZIP](https://github.com/loljej761/Hiddify-App-Routing/releases/download/v5.9.15-r12/Hiddify-App-Routing-Windows-x64.zip) | Для запуска из отдельной папки без установщика |
+| Windows x64 | **[Установщик EXE](https://github.com/loljej761/Hiddify-App-Routing/releases/download/v5.9.15-r13/Hiddify-App-Routing-Setup-x64.exe)** | Для обычной установки. Можно выбрать папку и создать ярлык |
+| Windows x64 | [Portable ZIP](https://github.com/loljej761/Hiddify-App-Routing/releases/download/v5.9.15-r13/Hiddify-App-Routing-Windows-x64.zip) | Для запуска из отдельной папки без установщика |
 | macOS · Apple Silicon | **[Образ DMG](https://github.com/loljej761/Hiddify-App-Routing/releases/download/v5.9.15-r12/Hiddify-App-Routing-macOS-Apple-Silicon.dmg)** | Для Mac с чипом Apple M1, M2, M3, M4 и новее |
 
 Установщик Windows без подписи издателя. Приложение macOS имеет локальную подпись ad hoc и не проходило нотариальную проверку Apple. Система может заблокировать запуск. [Как проверить загрузку](docs/guide.md#verify)
@@ -20,7 +20,7 @@ VPN-клиент для Windows и Mac с выбором программ и с�
 
 [Вкладки для Hiddify App Routing — Firefox Add-ons](https://addons.mozilla.org/ru/firefox/addon/hiddify-app-routing/) · [Как подключить расширение](docs/guide.md#browser)
 
-Версия 1.0.0 отправлена на публикацию в Mozilla. Расширение показывает в панели VPN открытые сайты, связанные домены и сбои загрузки. Нужны Hiddify App Routing r12 и Firefox 142+ или совместимая версия Zen. Если кнопки установки пока нет, в инструкции есть временный вариант.
+Версия 1.0.0 отправлена на публикацию в Mozilla. Расширение показывает в панели VPN открытые сайты, связанные домены и сбои загрузки. Нужны Hiddify App Routing r12 или новее и Firefox 142+ или совместимая версия Zen. Если кнопки установки пока нет, в инструкции есть временный вариант.
 
 ## Первое подключение
 
@@ -42,6 +42,12 @@ VPN-клиент для Windows и Mac с выбором программ и с�
 
 [Настройка Windows](docs/guide.md#windows) · [Настройка Mac](docs/guide.md#mac) · [Обновление и откат](docs/guide.md#update) · [Что делать, если сайты не открываются](docs/guide.md#help)
 
+## Windows r13
+
+В разделе «Сайты» выберите «Через VPN» или «Без VPN». Во втором режиме исключённые сайты и программы подключаются напрямую, остальной трафик идёт через VPN.
+
+Для поиска связанных доменов сохраните список «Через VPN», подключите VPN в режиме TUN и нажмите «Проверить все сайты». Нужен включённый порт прокси. Автопроверка по умолчанию выключена. Если её включить, приложение запросит страницы через локальный прокси без cookies при подключении и изменении списка. Подсказки могут включать рекламу и аналитику. Добавляйте только нужные домены и сохраните выбор.
+
 ## Изменения в r12
 
 - **Windows.** Компактное окно, отдельные диалоги для программ и сайтов, закрепление и сортировка программ, значки вкладок и подсказки для связанных доменов. Добавлены диагностика, резервная копия правил и проверка обновлений.
@@ -55,7 +61,7 @@ VPN-клиент для Windows и Mac с выбором программ и с�
 
 | Сборка | Исходники | Проверки GitHub Actions |
 | --- | --- | --- |
-| Windows x64 | [`77ddbbd`](https://github.com/loljej761/Hiddify-App-Routing/tree/77ddbbd26bb120ad35713c69e5e07a5ee92d14df) | [Сборка, ZIP и установщик](https://github.com/loljej761/Hiddify-App-Routing/actions/runs/49043338674) |
+| Windows x64 r12 | [`77ddbbd`](https://github.com/loljej761/Hiddify-App-Routing/tree/77ddbbd26bb120ad35713c69e5e07a5ee92d14df) | [Сборка, ZIP и установщик](https://github.com/loljej761/Hiddify-App-Routing/actions/runs/49043338674) |
 | macOS ARM64 | [`ccaad2d`](https://github.com/loljej761/Hiddify-App-Routing/tree/ccaad2d27d475ec9e424f458828c92fe7826a25e) | [Тесты маршрутизации, сборка ARM64 и проверка DMG](https://github.com/loljej761/Hiddify-App-Routing/actions/runs/49042555735) |
 
 Обе сборки созданы в [GitHub Actions](.github/workflows/desktop.yml). Для повторной сборки выберите соответствующий коммит. Версия ядра указана в [dependencies.properties](dependencies.properties).

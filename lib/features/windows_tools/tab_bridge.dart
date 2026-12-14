@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:hiddify/features/app_based_routing/model/windows_app_routing.dart';
 import 'package:hiddify/features/windows_tools/site_icon.dart';
+import 'package:hiddify/features/windows_tools/site_scan.dart';
 import 'package:path/path.dart' as p;
 import 'package:url_launcher/url_launcher.dart';
 
@@ -231,8 +232,19 @@ class TabBridge extends ChangeNotifier {
 }
 
 class BrowserHints extends StatefulWidget {
-  const BrowserHints({super.key, required this.sites, required this.add, required this.bridge});
+  const BrowserHints({
+    super.key,
+    required this.sites,
+    required this.add,
+    required this.bridge,
+    this.scan,
+    this.toggle,
+    this.automatic = false,
+  });
   final TabBridge bridge;
+  final WindowsScan? scan;
+  final bool automatic;
+  final ValueChanged<bool>? toggle;
   final Set<String> sites;
   final ValueChanged<String> add;
   @override
@@ -265,15 +277,45 @@ class _BrowserHintsState extends State<BrowserHints> {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: bridge,
+    listenable: Listenable.merge([bridge, widget.scan]),
     builder: (context, _) {
-      final rows = suggestTabs(bridge.pages, widget.sites);
+      final scan = widget.scan;
+      final rows = suggestTabs([
+        ...bridge.pages,
+        if (scan != null)
+          for (final e in scan.sources.entries)
+            if (widget.sites.contains(e.value)) BrowserPage(e.value, {e.key: false}, null),
+      ], widget.sites);
       return SliverMainAxisGroup(
         slivers: [
           SliverToBoxAdapter(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                if (scan != null) ...[
+                  Wrap(
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      TextButton.icon(
+                        onPressed: scan.reason == null && !scan.scanning ? scan.start : null,
+                        icon: const Icon(Icons.travel_explore, size: 18),
+                        label: Text(scan.scanning ? 'Проверено · ${scan.done}' : 'Проверить все сайты'),
+                      ),
+                      Switch(value: widget.automatic, onChanged: widget.toggle),
+                      const Text('Автопроверка'),
+                    ],
+                  ),
+                  Text(
+                    scan.reason ??
+                        (scan.scanning
+                            ? 'Поиск связанных доменов…'
+                            : scan.done > 0
+                            ? 'Проверено · ${scan.done}   Не удалось · ${scan.failed}'
+                            : 'Проверяем сохранённые сайты через прокси без cookies. Автоматически — при подключении и изменении списка.'),
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                  if (scan.scanning) const LinearProgressIndicator(),
+                ],
                 if (bridge.error != null) Text(bridge.error!),
                 if (!bridge.connected)
                   TextButton.icon(
@@ -304,7 +346,7 @@ class _BrowserHintsState extends State<BrowserHints> {
               ],
             ),
           ),
-          if (bridge.connected) ...[
+          if (bridge.connected || rows.isNotEmpty) ...[
             if (rows.isNotEmpty)
               SliverList.builder(
                 itemCount: more ? rows.length : rows.length.clamp(1, 3),

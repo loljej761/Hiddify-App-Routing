@@ -12,6 +12,7 @@ WindowsAppRouting withProgramPins(WindowsAppRouting config, List<String> pins) =
   pinned: WindowsAppRouting.uniqueApps(pins),
   targets: config.targets,
   savedSites: config.savedSites,
+  directSites: config.directSites,
 );
 WindowsAppRouting programChoice(WindowsAppRouting current, List<String> names) {
   if (names.isNotEmpty) return current.useApps(names);
@@ -21,6 +22,7 @@ WindowsAppRouting programChoice(WindowsAppRouting current, List<String> names) {
     pinned: WindowsAppRouting.uniqueApps([...current.pinned, ...current.selected]),
     targets: current.combined ? current.sites : const [],
     savedSites: current.sites,
+    directSites: current.directSites,
   );
 }
 

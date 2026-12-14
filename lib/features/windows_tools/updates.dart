@@ -15,7 +15,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-const revision = 12;
+const revision = 13;
 const portableName = 'Hiddify-App-Routing-Windows-x64.zip';
 bool get installedBuild => File(p.join(File(Platform.resolvedExecutable).parent.path, 'Uninstall.exe')).existsSync();
 const installerName = 'Hiddify-App-Routing-Setup-x64.exe';

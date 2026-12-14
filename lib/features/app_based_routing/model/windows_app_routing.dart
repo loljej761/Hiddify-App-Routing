@@ -14,6 +14,7 @@ class WindowsAppRouting {
     this.pinned = const [],
     this.targets = const [],
     this.savedSites = const [],
+    this.directSites = const [],
   });
 
   final WindowsAppRoutingMode mode;
@@ -21,6 +22,20 @@ class WindowsAppRouting {
   final List<String> pinned;
   final List<String> targets;
   final List<String> savedSites;
+  final List<String> directSites;
+  int get exceptionCount => excluding ? targets.length + directSites.length : 0;
+  WindowsAppRouting exceptSites(List<String> names) {
+    final apps = excluding ? targets : const <String>[];
+    return WindowsAppRouting(
+      mode: apps.isEmpty && names.isEmpty ? WindowsAppRoutingMode.standard : WindowsAppRoutingMode.except,
+      selected: selected,
+      pinned: pinned,
+      targets: apps,
+      savedSites: sites,
+      directSites: names,
+    );
+  }
+
   List<String> get sites => bySite ? targets : savedSites;
   bool get combined => isSelective && bySite;
   bool get custom => mode != WindowsAppRoutingMode.standard;
@@ -36,14 +51,22 @@ class WindowsAppRouting {
         selected: selected,
         pinned: pinned,
         targets: entries,
+        directSites: directSites,
         savedSites: entries,
       );
     }
-    return WindowsAppRouting(mode: next, selected: selected, pinned: pinned, targets: entries, savedSites: sites);
+    return WindowsAppRouting(
+      mode: next,
+      selected: selected,
+      pinned: pinned,
+      targets: entries,
+      directSites: directSites,
+      savedSites: sites,
+    );
   }
 
   WindowsAppRouting pauseSites() => combined
-      ? WindowsAppRouting(mode: mode, selected: selected, pinned: pinned, savedSites: sites)
+      ? WindowsAppRouting(mode: mode, selected: selected, pinned: pinned, directSites: directSites, savedSites: sites)
       : bySite
       ? withMode(WindowsAppRoutingMode.standard)
       : this;
@@ -85,6 +108,7 @@ class WindowsAppRouting {
   WindowsAppRouting addFavorites(Iterable<String> apps) => WindowsAppRouting(
     mode: mode,
     targets: targets,
+    directSites: directSites,
     savedSites: sites,
     selected: selected,
     pinned: uniqueApps([...pinned, ...apps]),
@@ -97,6 +121,7 @@ class WindowsAppRouting {
       mode: WindowsAppRoutingMode.selected,
       selected: names,
       targets: bySite ? targets : const [],
+      directSites: directSites,
       savedSites: sites,
       pinned: uniqueApps([...pinned, ...names]),
     );
@@ -134,6 +159,7 @@ class WindowsAppRouting {
     selected: apps,
     pinned: pinned,
     targets: bySite ? targets : const [],
+    directSites: directSites,
     savedSites: sites,
   );
 
@@ -147,6 +173,7 @@ class WindowsAppRouting {
       'pinned': value.pinned,
       'targets': value.targets,
       'sites': value.sites,
+      'directSites': value.directSites,
     }),
   );
 
@@ -156,6 +183,7 @@ class WindowsAppRouting {
       mode:
           WindowsAppRoutingMode.values.where((e) => e.name == json['mode']).firstOrNull ??
           WindowsAppRoutingMode.selected,
+      directSites: domains((json['directSites'] as List?)?.whereType<String>().join(' ') ?? ''),
       savedSites: (json['sites'] as List?)?.whereType<String>().toList() ?? const [],
       targets: (json['targets'] as List?)?.whereType<String>().toList() ?? const [],
       selected: _readApps(json['selected']),
@@ -168,13 +196,14 @@ class WindowsAppRouting {
   bool isPinned(String name) => pinned.any((entry) => entry.toLowerCase() == name.toLowerCase());
 
   WindowsAppRouting withMode(WindowsAppRoutingMode value) =>
-      WindowsAppRouting(mode: value, selected: selected, pinned: pinned, savedSites: sites);
+      WindowsAppRouting(mode: value, selected: selected, pinned: pinned, directSites: directSites, savedSites: sites);
 
   WindowsAppRouting select(String name, bool enabled) {
     final names = _update(selected, name, enabled);
     return WindowsAppRouting(
       mode: combined && names.isEmpty ? WindowsAppRoutingMode.sites : mode,
       targets: targets,
+      directSites: directSites,
       savedSites: sites,
       selected: names,
       pinned: pinned,
@@ -186,6 +215,7 @@ class WindowsAppRouting {
   WindowsAppRouting pin(String name) => WindowsAppRouting(
     mode: mode,
     targets: targets,
+    directSites: directSites,
     savedSites: sites,
     selected: selected,
     pinned: _update(pinned, name, !isPinned(name)),
@@ -235,7 +265,9 @@ class WindowsAppRouting {
           outbound: excluding ? Outbound.direct : Outbound.proxy,
           domainSuffixes: targets,
         ),
-      if (!macOS && excluding)
+      if (!macOS && excluding && directSites.isNotEmpty)
+        Rule(name: 'Windows · direct sites', enabled: true, outbound: Outbound.direct, domainSuffixes: directSites),
+      if (!macOS && excluding && targets.isNotEmpty)
         Rule(name: 'Windows · exceptions', enabled: true, outbound: Outbound.direct, processNames: targets)
       else if (!macOS && bySite)
         Rule(name: 'Windows · sites', enabled: true, outbound: Outbound.proxy, domainSuffixes: targets),

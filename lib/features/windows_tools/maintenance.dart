@@ -297,7 +297,7 @@ class RouteSlots extends ConsumerWidget {
               final label = route == null
                   ? 'Сохранить текущие правила'
                   : route.excluding
-                  ? 'Исключения · ${route.targets.length}'
+                  ? 'Исключения · ${route.exceptionCount}'
                   : !route.custom
                   ? 'Обычные правила'
                   : 'Программы · ${route.isSelective ? route.selected.length : 0}   Сайты · ${route.bySite ? route.targets.length : 0}';

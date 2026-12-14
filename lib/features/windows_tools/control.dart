@@ -24,8 +24,13 @@ final routePresets = PreferencesNotifier.create<Map<String, String>, String>(
   mapTo: jsonEncode,
   mapFrom: (raw) => (jsonDecode(raw) as Map).cast<String, String>(),
 );
-String encodeRoute(WindowsAppRouting route) =>
-    jsonEncode({'mode': route.mode.name, 'selected': route.selected, 'targets': route.targets, 'sites': route.sites});
+String encodeRoute(WindowsAppRouting route) => jsonEncode({
+  'mode': route.mode.name,
+  'selected': route.selected,
+  'targets': route.targets,
+  'sites': route.sites,
+  'directSites': route.directSites,
+});
 WindowsAppRouting loadRoute(String data, WindowsAppRouting current) {
   final saved = WindowsAppRouting.decode(data);
   if (saved.needsSelection || (saved.bySite && saved.targets.isEmpty)) throw const FormatException();
@@ -34,6 +39,7 @@ WindowsAppRouting loadRoute(String data, WindowsAppRouting current) {
     selected: saved.selected,
     targets: saved.targets,
     savedSites: saved.sites,
+    directSites: saved.directSites,
     pinned: WindowsAppRouting.uniqueApps([...current.pinned, ...current.selected, ...saved.selected]),
   );
 }

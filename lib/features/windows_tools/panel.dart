@@ -22,6 +22,7 @@ import 'package:hiddify/features/windows_tools/network.dart';
 import 'package:hiddify/features/windows_tools/ports.dart';
 import 'package:hiddify/features/windows_tools/program_dialog.dart';
 import 'package:hiddify/features/windows_tools/route_choices.dart';
+import 'package:hiddify/features/windows_tools/site_scan.dart';
 import 'package:hiddify/features/windows_tools/updates.dart';
 import 'package:hiddify/singbox/model/singbox_config_enum.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -41,6 +42,7 @@ class ControlLayer extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final small = ref.watch(mini);
     ref.watch(updateScheduler);
+    if (Platform.isWindows) ref.watch(windowsScan);
     final keys = ref.watch(keyPair);
     SingleActivator binding(int index) => SingleActivator(
       LogicalKeyboardKey(keys.toLowerCase().codeUnitAt(index)),
@@ -263,7 +265,14 @@ class _WindowsPanel extends ConsumerState<WindowsPanel> {
     final current = ref.read(WindowsAppRouting.preferences);
     final next = await showDialog<WindowsAppRouting>(
       context: context,
-      builder: (_) => SiteEditor(config: current),
+      builder: (_) => Consumer(
+        builder: (context, ref, _) => SiteEditor(
+          config: current,
+          scan: ref.watch(windowsScan),
+          automatic: ref.watch(autoScan),
+          toggle: (v) => ref.read(autoScan.notifier).update(v),
+        ),
+      ),
     );
     if (next == null || !mounted) return;
     if (ref.read(WindowsAppRouting.preferences) != current) {
@@ -344,7 +353,7 @@ class _WindowsPanel extends ConsumerState<WindowsPanel> {
       WindowsAppRoutingMode.selected when config.combined => 'Выборочный VPN',
       WindowsAppRoutingMode.selected => 'Только приложения · ${config.selected.length}',
       WindowsAppRoutingMode.sites => 'Только сайты · ${config.targets.length}',
-      WindowsAppRoutingMode.except => 'Все, кроме · ${config.targets.length}',
+      WindowsAppRoutingMode.except => 'Все, кроме · ${config.exceptionCount}',
     };
     return Scaffold(
       appBar: AppBar(

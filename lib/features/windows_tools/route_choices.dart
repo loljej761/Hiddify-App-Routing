@@ -4,6 +4,7 @@ import 'package:hiddify/core/widget/desktop_landscape.dart';
 import 'package:hiddify/features/app_based_routing/model/windows_app_routing.dart';
 import 'package:hiddify/features/windows_tools/maintenance.dart';
 import 'package:hiddify/features/windows_tools/site_icon.dart';
+import 'package:hiddify/features/windows_tools/site_scan.dart';
 import 'package:hiddify/features/windows_tools/tab_bridge.dart';
 
 class RouteChoices extends StatelessWidget {
@@ -60,7 +61,7 @@ class RouteChoices extends StatelessWidget {
     final summary = !tun
         ? 'Для выбора программ и сайтов нужен режим VPN (TUN).'
         : config.excluding
-        ? 'Выбранные программы подключаются напрямую. Остальные используют VPN.'
+        ? 'Исключённые программы и сайты подключаются напрямую. Остальные используют VPN.'
         : config.needsSelection
         ? 'Выберите хотя бы одну программу или верните обычные правила.'
         : config.combined
@@ -95,7 +96,9 @@ class RouteChoices extends StatelessWidget {
               row(
                 Icons.language_rounded,
                 'Сайты',
-                sites > 0
+                config.excluding && config.directSites.isNotEmpty
+                    ? 'Без VPN · ${config.directSites.length}'
+                    : sites > 0
                     ? 'Изменить список'
                     : config.sites.isNotEmpty
                     ? 'Сохранено · ${config.sites.length} · выключено'
@@ -104,13 +107,7 @@ class RouteChoices extends StatelessWidget {
                 tun ? web : null,
               ),
               const Divider(indent: 72, endIndent: 16, height: 1),
-              row(
-                Icons.call_split_rounded,
-                'Исключения',
-                except > 0 ? 'Без VPN для выбранных программ' : 'Выбрать программы без VPN',
-                except,
-                tun ? exceptions : null,
-              ),
+              row(Icons.call_split_rounded, 'Исключения', 'Программы без VPN', except, tun ? exceptions : null),
             ],
           ),
         ),
@@ -129,8 +126,11 @@ class RouteChoices extends StatelessWidget {
 }
 
 class SiteEditor extends StatefulWidget {
-  const SiteEditor({super.key, required this.config, this.bridge});
+  const SiteEditor({super.key, required this.config, this.bridge, this.scan, this.automatic = false, this.toggle});
   final TabBridge? bridge;
+  final WindowsScan? scan;
+  final bool automatic;
+  final ValueChanged<bool>? toggle;
   final WindowsAppRouting config;
   @override
   State<SiteEditor> createState() => _SiteEditorState();
@@ -140,7 +140,11 @@ class _SiteEditorState extends State<SiteEditor> {
   final input = TextEditingController();
   final scroll = ScrollController();
   late final bridge = widget.bridge ?? TabBridge.instance;
-  late final sites = widget.config.sites.toSet();
+  late final vpnSites = widget.config.sites.toSet();
+  late final directSites = widget.config.directSites.toSet();
+  late bool direct = widget.config.excluding;
+  Set<String> get sites => direct ? directSites : vpnSites;
+  List<String> get initial => direct ? widget.config.directSites : widget.config.sites;
   String? error;
   @override
   void dispose() {
@@ -168,14 +172,36 @@ class _SiteEditorState extends State<SiteEditor> {
 
   void save() {
     if (!add()) return;
-    final config = widget.config;
+    final old = widget.config;
+    final config = WindowsAppRouting(
+      mode: old.mode,
+      selected: old.selected,
+      pinned: old.pinned,
+      targets: old.bySite ? vpnSites.toList() : old.targets,
+      savedSites: vpnSites.toList(),
+      directSites: directSites.toList(),
+    );
+    if (direct) {
+      if (sites.isEmpty && initial.isEmpty) {
+        setState(() => error = 'Введите домен для исключения');
+        return;
+      }
+      Navigator.pop(context, config.exceptSites(sites.toList()));
+      return;
+    }
     if (sites.isNotEmpty) {
       Navigator.pop(context, config.scope(WindowsAppRoutingMode.sites, sites.toList()));
-    } else if (config.sites.isNotEmpty) {
-      final base = config.pauseSites();
+    } else if (old.sites.isNotEmpty) {
+      final base = old.pauseSites();
       Navigator.pop(
         context,
-        WindowsAppRouting(mode: base.mode, selected: base.selected, pinned: base.pinned, targets: base.targets),
+        WindowsAppRouting(
+          mode: base.mode,
+          selected: base.selected,
+          pinned: base.pinned,
+          directSites: directSites.toList(),
+          targets: base.targets,
+        ),
       );
     } else {
       setState(() => error = 'Введите домен или вставьте ссылку');
@@ -196,7 +222,7 @@ class _SiteEditorState extends State<SiteEditor> {
       }
     }
     final visibleSites = sites.toList().reversed.toList(growable: false);
-    final clearing = !pending && sites.isEmpty && config.sites.isNotEmpty;
+    final clearing = !pending && sites.isEmpty && initial.isNotEmpty;
     final surface = DialogTheme.of(context).backgroundColor ?? theme.colorScheme.surfaceContainerHigh;
     Widget edge(bool top) => Positioned(
       top: top ? 0 : null,
@@ -232,7 +258,24 @@ class _SiteEditorState extends State<SiteEditor> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text('Сайты через VPN', style: theme.textTheme.titleLarge),
+                  if (widget.scan == null)
+                    Text('Сайты через VPN', style: theme.textTheme.titleLarge)
+                  else
+                    SegmentedButton<bool>(
+                      showSelectedIcon: false,
+                      segments: const [
+                        ButtonSegment(value: false, label: Text('Через VPN')),
+                        ButtonSegment(value: true, label: Text('Без VPN')),
+                      ],
+                      selected: {direct},
+                      onSelectionChanged: (v) {
+                        if (!add()) return;
+                        setState(() {
+                          direct = v.single;
+                          error = null;
+                        });
+                      },
+                    ),
                   if (!compact) ...[
                     const SizedBox(height: 6),
                     Text('Правило действует и для поддоменов во всех браузерах.', style: theme.textTheme.bodyMedium),
@@ -299,14 +342,24 @@ class _SiteEditorState extends State<SiteEditor> {
                                   padding: const EdgeInsets.fromLTRB(16, 0, 20, 16),
                                   sliver: SliverMainAxisGroup(
                                     slivers: [
-                                      BrowserHints(
-                                        bridge: bridge,
-                                        sites: preview,
-                                        add: (host) => setState(() {
-                                          sites.add(host);
-                                          error = null;
-                                        }),
-                                      ),
+                                      if (direct)
+                                        const SliverToBoxAdapter(
+                                          child: Text(
+                                            'Эти сайты и их поддомены пойдут напрямую. Остальной трафик — через VPN, кроме исключённых программ.',
+                                          ),
+                                        )
+                                      else
+                                        BrowserHints(
+                                          scan: widget.scan,
+                                          automatic: widget.automatic,
+                                          toggle: widget.toggle,
+                                          bridge: bridge,
+                                          sites: preview,
+                                          add: (host) => setState(() {
+                                            sites.add(host);
+                                            error = null;
+                                          }),
+                                        ),
                                       if (sites.isNotEmpty) ...[
                                         const SliverToBoxAdapter(child: Divider(height: 20)),
                                         SliverToBoxAdapter(
@@ -348,10 +401,11 @@ class _SiteEditorState extends State<SiteEditor> {
                                         child: Column(
                                           crossAxisAlignment: CrossAxisAlignment.start,
                                           children: [
-                                            if (config.excluding && !clearing)
+                                            if (!direct && config.excluding && !clearing)
                                               const Text('При сохранении сайты заменят режим исключений.'),
                                             if (clearing) const Text('Список будет очищен после сохранения.'),
-                                            if (config.bySite &&
+                                            if (!direct &&
+                                                config.bySite &&
                                                 !pending &&
                                                 sites.length == config.sites.length &&
                                                 sites.containsAll(config.sites))
@@ -394,7 +448,7 @@ class _SiteEditorState extends State<SiteEditor> {
                           child: Text(
                             clearing
                                 ? 'Очистить список'
-                                : config.bySite
+                                : (direct ? config.excluding : config.bySite)
                                 ? 'Сохранить'
                                 : 'Применить',
                           ),

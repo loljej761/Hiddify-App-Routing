@@ -4,6 +4,7 @@
 
 | Версия | Системы | Изменения |
 | --- | --- | --- |
+| [r13](https://github.com/loljej761/Hiddify-App-Routing/releases/tag/v5.9.15-r13) | Windows x64 | Ручной и автоматический поиск зависимостей без расширения, общие подсказки браузера и анализатора, исключения для сайтов |
 | [r12](https://github.com/loljej761/Hiddify-App-Routing/releases/tag/v5.9.15-r12) | Windows x64, macOS Apple Silicon | Windows получил компактный интерфейс, сортировку программ, подсказки вкладок и обновления. На Mac добавлены выборочная маршрутизация через системный прокси и поиск зависимостей сайтов |
 | [r10](https://github.com/loljej761/Hiddify-App-Routing/releases/tag/v5.9.15-r10) | macOS Apple Silicon | Совместный выбор программ и доменов, исключения и поддержка DNS роутера |
 | [r9](https://github.com/loljej761/Hiddify-App-Routing/releases/tag/v5.9.15-r9) | Windows x64, macOS Apple Silicon | Первый общий тестовый выпуск. На Windows доступны установщик с выбором папки, выборочные правила и совместимость с Podkop |
