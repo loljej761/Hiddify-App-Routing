@@ -8,6 +8,7 @@ import 'package:hiddify/core/widget/animated_text.dart';
 import 'package:hiddify/features/stats/notifier/stats_notifier.dart';
 import 'package:hiddify/features/stats/widget/stats_card.dart';
 import 'package:hiddify/utils/number_formatters.dart';
+import 'package:hiddify/utils/platform_utils.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 final showAllSidebarStatsProvider = PreferencesNotifier.createAutoDispose("show_all_sidebar_stats", false);
@@ -29,6 +30,19 @@ class SideBarStatsOverview extends HookConsumerWidget {
             : (s.uplink.toInt(), s.downlink.toInt(), s.uplinkTotal.toInt(), s.downlinkTotal.toInt());
       }),
     );
+    if (PlatformUtils.isWindows) {
+      final labels = t.components.stats;
+      return WindowsTrafficSummary(
+        incoming: labels.downlink,
+        outgoing: labels.uplink,
+        live: labels.trafficLive,
+        total: labels.trafficTotal,
+        download: downlink.speed(),
+        upload: uplink.speed(),
+        received: downlinkTotal.size(),
+        sent: uplinkTotal.size(),
+      );
+    }
     final showAll = ref.watch(showAllSidebarStatsProvider);
 
     return Padding(
@@ -113,6 +127,76 @@ class SideBarStatsOverview extends HookConsumerWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+class WindowsTrafficSummary extends StatelessWidget {
+  const WindowsTrafficSummary({
+    super.key,
+    required this.incoming,
+    required this.outgoing,
+    required this.live,
+    required this.total,
+    required this.download,
+    required this.upload,
+    required this.received,
+    required this.sent,
+  });
+  final String incoming;
+  final String outgoing;
+  final String live;
+  final String total;
+  final String download;
+  final String upload;
+  final String received;
+  final String sent;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    Widget value(IconData icon, String name, String number, Color color) => Expanded(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(icon, size: 17, color: color),
+              const Gap(4),
+              Flexible(child: Text(name, style: theme.textTheme.bodySmall)),
+            ],
+          ),
+          const Gap(4),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(number, style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
+          ),
+        ],
+      ),
+    );
+    Widget section(String title, String down, String up) => Card(
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(title, style: theme.textTheme.titleSmall),
+            const Gap(12),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                value(Icons.south_west_rounded, incoming, down, theme.colorScheme.primary),
+                const Gap(12),
+                value(Icons.north_east_rounded, outgoing, up, theme.colorScheme.tertiary),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [section(live, download, upload), section(total, received, sent)],
     );
   }
 }

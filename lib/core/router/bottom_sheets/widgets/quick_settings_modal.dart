@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:hiddify/core/localization/translations.dart';
+import 'package:hiddify/core/widget/desktop_landscape.dart';
 import 'package:hiddify/features/chain/overview/chain_quick_settings.dart';
 import 'package:hiddify/features/chain/overview/chain_quick_toggles.dart';
 import 'package:hiddify/features/settings/data/config_option_repository.dart';
 import 'package:hiddify/features/settings/widget/lan_sharing_tile.dart';
 import 'package:hiddify/singbox/model/singbox_config_enum.dart';
+import 'package:hiddify/utils/platform_utils.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 /// The chain in the quick settings: true brings back the previous App → Extra security → Main
@@ -22,6 +24,16 @@ class QuickSettingsModal extends HookConsumerWidget {
       child: SingleChildScrollView(
         child: Column(
           children: [
+            if (PlatformUtils.isWindows)
+              ListTile(
+                leading: const DesktopGlyph(Icons.tune_rounded),
+                title: Text(t.pages.home.quickSettings),
+                trailing: IconButton(
+                  tooltip: MaterialLocalizations.of(context).closeButtonLabel,
+                  icon: const Icon(Icons.close_rounded),
+                  onPressed: () => Navigator.maybePop(context),
+                ),
+              ),
             Padding(
               padding: const EdgeInsets.all(16),
               child: SegmentedButton(
@@ -42,9 +54,12 @@ class QuickSettingsModal extends HookConsumerWidget {
                 onSelectionChanged: (newSet) => ref.read(ConfigOptions.serviceMode.notifier).update(newSet.first),
               ),
             ),
-            const Divider(height: 2, thickness: 2),
+            if (!PlatformUtils.isWindows) const Divider(height: 2, thickness: 2),
             const LanSharingPreferenceWidget(showLeading: false),
-            const Divider(height: 2, thickness: 2),
+            if (PlatformUtils.isWindows)
+              const Divider(height: 1, indent: 16, endIndent: 16)
+            else
+              const Divider(height: 2, thickness: 2),
             if (_classicChainLayout) const ChainQuickSettings() else const ChainQuickToggles(),
             // const Gap(12),
             // ListTile(

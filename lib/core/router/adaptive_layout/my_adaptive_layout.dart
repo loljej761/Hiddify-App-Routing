@@ -192,13 +192,31 @@ class DesktopDock extends StatelessWidget {
   Future<void> _traffic(BuildContext context) => showDialog<void>(
     context: context,
     builder: (ctx) => AlertDialog(
-      title: Text(trafficLabel),
+      title: PlatformUtils.isWindows
+          ? Row(
+              children: [
+                Expanded(child: Text(trafficLabel, style: Theme.of(ctx).textTheme.titleLarge)),
+                IconButton(
+                  tooltip: MaterialLocalizations.of(ctx).closeButtonLabel,
+                  onPressed: () => Navigator.pop(ctx),
+                  icon: const Icon(Icons.close_rounded),
+                ),
+              ],
+            )
+          : Text(trafficLabel),
       scrollable: true,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 8),
-      content: const SizedBox(width: 280, child: SideBarStatsOverview()),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(ctx), child: Text(MaterialLocalizations.of(ctx).closeButtonLabel)),
-      ],
+      contentPadding: PlatformUtils.isWindows
+          ? const EdgeInsets.fromLTRB(14, 8, 14, 14)
+          : const EdgeInsets.symmetric(horizontal: 8),
+      content: SizedBox(width: PlatformUtils.isWindows ? 380 : 280, child: const SideBarStatsOverview()),
+      actions: PlatformUtils.isWindows
+          ? null
+          : [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: Text(MaterialLocalizations.of(ctx).closeButtonLabel),
+              ),
+            ],
     ),
   );
 

@@ -4,14 +4,14 @@ VPN-клиент для Windows и Mac с выбором программ и с�
 
 Это независимый форк [Hiddify App 5.9.15](https://github.com/hiddify/hiddify-app/tree/v5.9.15). **Понадобится свой профиль или ссылка на подписку.** Серверов в комплекте нет.
 
-## Скачать Windows r14 и macOS r12
+## Скачать Windows r15 и macOS r12
 
-[Тестовый выпуск Windows](https://github.com/loljej761/Hiddify-App-Routing/releases/tag/v5.9.15-r14) · [SHA-256 для Windows](https://github.com/loljej761/Hiddify-App-Routing/releases/download/v5.9.15-r14/SHA256SUMS.txt) · [Все версии](https://github.com/loljej761/Hiddify-App-Routing/releases)
+[Тестовый выпуск Windows](https://github.com/loljej761/Hiddify-App-Routing/releases/tag/v5.9.15-r15) · [SHA-256 для Windows](https://github.com/loljej761/Hiddify-App-Routing/releases/download/v5.9.15-r15/SHA256SUMS.txt) · [Все версии](https://github.com/loljej761/Hiddify-App-Routing/releases)
 
 | Система | Скачать | Когда выбирать |
 | --- | --- | --- |
-| Windows x64 | **[Установщик EXE](https://github.com/loljej761/Hiddify-App-Routing/releases/download/v5.9.15-r14/Hiddify-App-Routing-Setup-x64.exe)** | Для обычной установки. Можно выбрать папку и создать ярлык |
-| Windows x64 | [Portable ZIP](https://github.com/loljej761/Hiddify-App-Routing/releases/download/v5.9.15-r14/Hiddify-App-Routing-Windows-x64.zip) | Для запуска из отдельной папки без установщика |
+| Windows x64 | **[Установщик EXE](https://github.com/loljej761/Hiddify-App-Routing/releases/download/v5.9.15-r15/Hiddify-App-Routing-Setup-x64.exe)** | Для обычной установки. Можно выбрать папку и создать ярлык |
+| Windows x64 | [Portable ZIP](https://github.com/loljej761/Hiddify-App-Routing/releases/download/v5.9.15-r15/Hiddify-App-Routing-Windows-x64.zip) | Для запуска из отдельной папки без установщика |
 | macOS · Apple Silicon | **[Образ DMG](https://github.com/loljej761/Hiddify-App-Routing/releases/download/v5.9.15-r12/Hiddify-App-Routing-macOS-Apple-Silicon.dmg)** | Для Mac с чипом Apple M1, M2, M3, M4 и новее |
 
 Установщик Windows без подписи издателя. Приложение macOS имеет локальную подпись ad hoc и не проходило нотариальную проверку Apple. Система может заблокировать запуск. [Как проверить загрузку](docs/guide.md#verify)
@@ -41,6 +41,12 @@ VPN-клиент для Windows и Mac с выбором программ и с�
 **Правило сайта распространяется на домен и его поддомены.** Вкладки одного сайта используют общий маршрут. Если выбрать сам браузер как программу, под правило попадёт весь его трафик. На Mac системный прокси охватывает только программы, которые его используют.
 
 [Настройка Windows](docs/guide.md#windows) · [Настройка Mac](docs/guide.md#mac) · [Обновление и откат](docs/guide.md#update) · [Что делать, если сайты не открываются](docs/guide.md#help)
+
+## Windows r15
+
+В Windows обновлены главная страница, профили, настройки, журнал, статистика трафика и раздел «О программе». Скорость и объём передачи теперь видны вместе.
+
+Исправлены ошибка чтения адреса активной вкладки по Ctrl+Alt+V и сбой при выходе из приложения. После добавления сайта обновите страницу в браузере.
 
 ## Windows r14
 

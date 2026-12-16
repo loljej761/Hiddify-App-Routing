@@ -8,11 +8,14 @@ import 'package:hiddify/core/notification/in_app_notification_controller.dart';
 import 'package:hiddify/core/preferences/general_preferences.dart';
 import 'package:hiddify/core/router/bottom_sheets/bottom_sheets_notifier.dart';
 import 'package:hiddify/core/router/dialog/dialog_notifier.dart';
+import 'package:hiddify/core/widget/desktop_landscape.dart';
 import 'package:hiddify/features/connection/notifier/connection_notifier.dart';
 import 'package:hiddify/features/log/model/log_level.dart' as engine;
 import 'package:hiddify/features/log/overview/logs_overview_notifier.dart';
 import 'package:hiddify/features/settings/data/config_option_repository.dart';
+import 'package:hiddify/features/windows_tools/windows_pane.dart';
 import 'package:hiddify/utils/custom_loggers.dart';
+import 'package:hiddify/utils/platform_utils.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:logging/logging.dart';
 
@@ -104,7 +107,7 @@ class _LogsPageState extends ConsumerState<LogsPage> with PresLogger {
       appBar: AppBar(
         title: Text(t.pages.logs.title),
         actions: [
-          const _BufferChip(),
+          if (!PlatformUtils.isWindows || MediaQuery.sizeOf(context).width >= 490) const _BufferChip(),
           const SizedBox(width: 4),
           IconButton(
             onPressed: state.paused ? notifier.resume : notifier.pause,
@@ -129,34 +132,43 @@ class _LogsPageState extends ConsumerState<LogsPage> with PresLogger {
       ),
       // The controls sit under the list, next to the newest line rather than
       // the oldest one, which is the end everybody watches.
-      body: Column(
-        children: [
-          Expanded(
-            child: _LogList(logs: state.logs, controller: _scroll),
-          ),
-          const Divider(height: 1),
-          LogFilterBar(
-            category: state.category,
-            minLevel: state.minLevel,
-            onCategory: notifier.filterCategory,
-            onLevel: notifier.filterLevel,
-            search: _search,
-            onSearch: notifier.filterText,
-            showCoreLevel: true,
-            // one tap to the developers: these logs with everything else that explains them
-            action: FilledButton.tonalIcon(
-              onPressed: () => ref.read(dialogNotifierProvider.notifier).showReportProblem(),
-              icon: const Icon(FluentIcons.chat_warning_20_regular, size: 16),
-              label: Text(t.pages.logs.fullReport),
-              style: FilledButton.styleFrom(
-                visualDensity: VisualDensity.compact,
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                textStyle: Theme.of(context).textTheme.labelMedium,
+      body: windowsPane(
+        Column(
+          children: [
+            Expanded(
+              child: PlatformUtils.isWindows
+                  ? Card(
+                      clipBehavior: Clip.antiAlias,
+                      child: _LogList(logs: state.logs, controller: _scroll),
+                    )
+                  : _LogList(logs: state.logs, controller: _scroll),
+            ),
+            if (!PlatformUtils.isWindows) const Divider(height: 1),
+            if (PlatformUtils.isWindows) const SizedBox(height: 6),
+            LogFilterBar(
+              category: state.category,
+              minLevel: state.minLevel,
+              onCategory: notifier.filterCategory,
+              onLevel: notifier.filterLevel,
+              search: _search,
+              onSearch: notifier.filterText,
+              showCoreLevel: true,
+              // one tap to the developers: these logs with everything else that explains them
+              action: FilledButton.tonalIcon(
+                onPressed: () => ref.read(dialogNotifierProvider.notifier).showReportProblem(),
+                icon: const Icon(FluentIcons.chat_warning_20_regular, size: 16),
+                label: Text(t.pages.logs.fullReport),
+                style: FilledButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                  textStyle: Theme.of(context).textTheme.labelMedium,
+                ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
+        width: 1120,
       ),
     );
   }
@@ -304,6 +316,7 @@ class LogFilterBar extends ConsumerWidget {
         onSelected: (value) => onLevel(value!),
       ),
       if (showCoreLevel) ...[const SizedBox(width: 6), const _CoreLevelChip()],
+      if (PlatformUtils.isWindows && showCoreLevel && MediaQuery.sizeOf(context).width < 490) const _BufferChip(),
     ];
 
     // A window narrower than the breakpoint reaches this size a frame before
@@ -313,7 +326,9 @@ class LogFilterBar extends ConsumerWidget {
     final oneRow = MediaQuery.sizeOf(context).width >= _oneRowMinWindowWidth;
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+      padding: PlatformUtils.isWindows
+          ? const EdgeInsets.symmetric(horizontal: 2)
+          : const EdgeInsets.fromLTRB(12, 8, 12, 8),
       child: search == null
           ? Row(children: chips)
           : oneRow
@@ -328,13 +343,23 @@ class LogFilterBar extends ConsumerWidget {
           : Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                _search(theme, t),
+                if (PlatformUtils.isWindows && action != null && MediaQuery.sizeOf(context).width >= 460)
+                  Row(
+                    children: [
+                      Expanded(child: _search(theme, t)),
+                      const SizedBox(width: 8),
+                      action!,
+                    ],
+                  )
+                else
+                  _search(theme, t),
                 const SizedBox(height: 8),
                 Wrap(
                   crossAxisAlignment: WrapCrossAlignment.center,
                   runSpacing: 6,
                   children: [
-                    if (action case final action?) ...[action, const SizedBox(width: 6)],
+                    if (!PlatformUtils.isWindows || MediaQuery.sizeOf(context).width < 460)
+                      if (action case final action?) ...[action, const SizedBox(width: 6)],
                     ...chips,
                   ],
                 ),
@@ -355,7 +380,9 @@ class LogFilterBar extends ConsumerWidget {
       decoration: InputDecoration(
         isDense: true,
         filled: true,
-        fillColor: theme.colorScheme.surfaceContainerHighest,
+        fillColor: PlatformUtils.isWindows
+            ? theme.colorScheme.surfaceContainerLow
+            : theme.colorScheme.surfaceContainerHighest,
         border: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide.none),
         hintText: t.common.filter,
         hintStyle: theme.textTheme.labelMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
@@ -437,6 +464,27 @@ class _LogList extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     if (logs.isEmpty) {
       final t = ref.watch(translationsProvider).requireValue;
+      if (PlatformUtils.isWindows) {
+        final ru = Localizations.localeOf(context).languageCode == 'ru';
+        return Center(
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const DesktopGlyph(Icons.receipt_long_outlined),
+                const SizedBox(height: 10),
+                Text(ru ? 'Нет записей' : 'No entries', style: Theme.of(context).textTheme.titleMedium),
+                const SizedBox(height: 4),
+                Text(
+                  ru ? 'Здесь появятся события по выбранным фильтрам' : 'Events matching your filters will appear here',
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ],
+            ),
+          ),
+        );
+      }
       return Center(child: Text(t.common.empty, style: Theme.of(context).textTheme.bodySmall));
     }
 

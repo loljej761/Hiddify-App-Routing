@@ -73,6 +73,12 @@ FlutterWindow::FlutterWindow(const flutter::DartProject& project)
     : project_(project) {}
 
 FlutterWindow::~FlutterWindow() {
+  // window_manager can quit the message loop without WM_DESTROY. Release
+  // channels first and clear the controller before its child sends messages
+  // back to this window during destruction.
+  if (flutter_controller_) {
+    OnDestroy();
+  }
   if (overlay_icon_ok_) {
     DestroyIcon(overlay_icon_ok_);
     overlay_icon_ok_ = nullptr;

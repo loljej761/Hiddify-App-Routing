@@ -11,9 +11,11 @@ import 'package:hiddify/core/notification/in_app_notification_controller.dart';
 import 'package:hiddify/core/preferences/general_preferences.dart';
 import 'package:hiddify/core/router/dialog/dialog_notifier.dart';
 import 'package:hiddify/core/widget/adaptive_icon.dart';
+import 'package:hiddify/core/widget/desktop_landscape.dart';
 import 'package:hiddify/features/app_update/notifier/app_update_notifier.dart';
 import 'package:hiddify/features/app_update/notifier/app_update_state.dart';
 import 'package:hiddify/features/windows_tools/updates.dart' as routing;
+import 'package:hiddify/features/windows_tools/windows_pane.dart';
 import 'package:hiddify/gen/assets.gen.dart';
 import 'package:hiddify/utils/utils.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -89,126 +91,165 @@ class AboutPage extends HookConsumerWidget {
       appBar: AppBar(
         title: Text(t.pages.about.title),
         actions: [
-          PopupMenuButton(
-            icon: Icon(AdaptiveIcon(context).more),
-            itemBuilder: (context) {
-              return [
-                PopupMenuItem(
-                  child: Text(t.common.addToClipboard),
-                  onTap: () {
-                    Clipboard.setData(ClipboardData(text: appInfo.format()));
-                  },
-                ),
-              ];
-            },
-          ),
+          if (windows)
+            IconButton(
+              tooltip: t.common.addToClipboard,
+              icon: const Icon(Icons.copy_rounded),
+              onPressed: () async {
+                await Clipboard.setData(ClipboardData(text: appInfo.format()));
+                if (context.mounted) {
+                  ScaffoldMessenger.of(
+                    context,
+                  ).showSnackBar(SnackBar(content: Text(t.common.msg.export.clipboard.success)));
+                }
+              },
+            )
+          else
+            PopupMenuButton(
+              icon: Icon(AdaptiveIcon(context).more),
+              itemBuilder: (context) {
+                return [
+                  PopupMenuItem(
+                    child: Text(t.common.addToClipboard),
+                    onTap: () {
+                      Clipboard.setData(ClipboardData(text: appInfo.format()));
+                    },
+                  ),
+                ];
+              },
+            ),
           const Gap(8),
         ],
       ),
-      body: CustomScrollView(
-        slivers: [
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Assets.images.logo.svg(width: 64, height: 64),
-                  const Gap(16),
-                  if (windows) Flexible(child: heading) else heading,
-                ],
-              ),
+      body: windowsPane(
+        CustomScrollView(
+          slivers: [
+            SliverToBoxAdapter(
+              child: windows
+                  ? Card(
+                      color: Theme.of(context).colorScheme.primary.withValues(alpha: .09),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+                        child: Row(
+                          children: [
+                            Assets.images.logo.svg(width: 46, height: 46),
+                            const Gap(14),
+                            Expanded(child: heading),
+                          ],
+                        ),
+                      ),
+                    )
+                  : Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [Assets.images.logo.svg(width: 64, height: 64), const Gap(16), heading],
+                      ),
+                    ),
             ),
-          ),
-          SliverList(
-            delegate: SliverChildListDelegate([
-              ...conditionalTiles,
-              if (conditionalTiles.isNotEmpty) const Divider(),
-              if (windows) ...[
-                ListTile(
-                  title: const Text('Помощь и сообщения об ошибках'),
-                  subtitle: const Text(Constants.repository),
-                  trailing: const Icon(Icons.open_in_new),
-                  onTap: () => UriUtils.tryLaunch(Uri.parse('${Constants.githubUrl}/issues')),
-                ),
-                ExpansionTile(
-                  title: const Text('Ещё'),
-                  children: [
-                    ListTile(
-                      title: Text(t.pages.about.openWorkingDir),
-                      trailing: const Icon(Icons.folder_open),
-                      onTap: () async {
-                        final dirs = await ref.read(appDirectoriesProvider.future);
-                        await UriUtils.tryLaunch(dirs.workingDir.uri);
-                      },
+            SliverList(
+              delegate: SliverChildListDelegate([
+                if (!windows) ...conditionalTiles,
+                if (!windows && conditionalTiles.isNotEmpty) const Divider(),
+                if (windows) ...[
+                  Card(child: Column(children: conditionalTiles)),
+                  Card(
+                    child: ListTile(
+                      leading: MediaQuery.sizeOf(context).width < 460
+                          ? null
+                          : const DesktopGlyph(Icons.help_outline_rounded),
+                      title: const Text('Помощь и сообщения об ошибках'),
+                      subtitle: const Text(Constants.repository, maxLines: 1, overflow: TextOverflow.ellipsis),
+                      trailing: const Icon(Icons.open_in_new),
+                      onTap: () => UriUtils.tryLaunch(Uri.parse('${Constants.githubUrl}/issues')),
                     ),
-                    for (final link in [
-                      (t.pages.about.sourceCode, Constants.githubUrl),
-                      ('Исходный проект Hiddify', 'https://github.com/hiddify/hiddify-app'),
-                      ('Канал проекта Hiddify', Constants.telegramChannelUrl),
-                      (t.pages.about.termsAndConditions, Constants.termsAndConditionsUrl),
-                      (t.pages.about.privacyPolicy, Constants.privacyPolicyUrl),
-                      ('Лицензия', Constants.licenseUrl),
-                    ])
-                      ListTile(
-                        title: Text(link.$1),
-                        trailing: const Icon(Icons.open_in_new),
-                        onTap: () => UriUtils.tryLaunch(Uri.parse(link.$2)),
-                      ),
-                    ListTile(
-                      title: const Text('Лицензии компонентов'),
-                      onTap: () => showLicensePage(
-                        context: context,
-                        applicationName: 'Hiddify App Routing',
-                        applicationVersion: routing.currentTag,
-                      ),
+                  ),
+                  Card(
+                    child: ExpansionTile(
+                      leading: MediaQuery.sizeOf(context).width < 460
+                          ? null
+                          : const DesktopGlyph(Icons.more_horiz_rounded),
+                      shape: const Border(),
+                      collapsedShape: const Border(),
+                      title: const Text('Ещё'),
+                      children: [
+                        ListTile(
+                          title: Text(t.pages.about.openWorkingDir),
+                          trailing: const Icon(Icons.folder_open),
+                          onTap: () async {
+                            final dirs = await ref.read(appDirectoriesProvider.future);
+                            await UriUtils.tryLaunch(dirs.workingDir.uri);
+                          },
+                        ),
+                        for (final link in [
+                          (t.pages.about.sourceCode, Constants.githubUrl),
+                          ('Исходный проект Hiddify', 'https://github.com/hiddify/hiddify-app'),
+                          ('Канал проекта Hiddify', Constants.telegramChannelUrl),
+                          (t.pages.about.termsAndConditions, Constants.termsAndConditionsUrl),
+                          (t.pages.about.privacyPolicy, Constants.privacyPolicyUrl),
+                          ('Лицензия', Constants.licenseUrl),
+                        ])
+                          ListTile(
+                            title: Text(link.$1),
+                            trailing: const Icon(Icons.open_in_new),
+                            onTap: () => UriUtils.tryLaunch(Uri.parse(link.$2)),
+                          ),
+                        ListTile(
+                          title: const Text('Лицензии компонентов'),
+                          onTap: () => showLicensePage(
+                            context: context,
+                            applicationName: 'Hiddify App Routing',
+                            applicationVersion: routing.currentTag,
+                          ),
+                        ),
+                      ],
                     ),
-                  ],
-                ),
-              ] else ...[
-                ListTile(
-                  title: Text(t.pages.about.reportProblem),
-                  subtitle: Text(t.pages.about.reportProblemMsg),
-                  trailing: const Icon(FluentIcons.chat_warning_24_regular),
-                  onTap: () async {
-                    await ref.read(dialogNotifierProvider.notifier).showReportProblem();
-                  },
-                ),
-                ListTile(
-                  title: Text(t.pages.about.sourceCode),
-                  trailing: const Icon(FluentIcons.open_24_regular),
-                  onTap: () async {
-                    await UriUtils.tryLaunch(Uri.parse(Constants.githubUrl));
-                  },
-                ),
-                ListTile(
-                  title: Text(t.pages.about.telegramChannel),
-                  trailing: const Icon(FluentIcons.open_24_regular),
-                  onTap: () async {
-                    await UriUtils.tryLaunchAppOrWeb(
-                      Uri.parse(Constants.telegramChannelAppUrl),
-                      Uri.parse(Constants.telegramChannelUrl),
-                    );
-                  },
-                ),
-                ListTile(
-                  title: Text(t.pages.about.termsAndConditions),
-                  trailing: const Icon(FluentIcons.open_24_regular),
-                  onTap: () async {
-                    await UriUtils.tryLaunch(Uri.parse(Constants.termsAndConditionsUrl));
-                  },
-                ),
-                ListTile(
-                  title: Text(t.pages.about.privacyPolicy),
-                  trailing: const Icon(FluentIcons.open_24_regular),
-                  onTap: () async {
-                    await UriUtils.tryLaunch(Uri.parse(Constants.privacyPolicyUrl));
-                  },
-                ),
-              ],
-            ]),
-          ),
-        ],
+                  ),
+                ] else ...[
+                  ListTile(
+                    title: Text(t.pages.about.reportProblem),
+                    subtitle: Text(t.pages.about.reportProblemMsg),
+                    trailing: const Icon(FluentIcons.chat_warning_24_regular),
+                    onTap: () async {
+                      await ref.read(dialogNotifierProvider.notifier).showReportProblem();
+                    },
+                  ),
+                  ListTile(
+                    title: Text(t.pages.about.sourceCode),
+                    trailing: const Icon(FluentIcons.open_24_regular),
+                    onTap: () async {
+                      await UriUtils.tryLaunch(Uri.parse(Constants.githubUrl));
+                    },
+                  ),
+                  ListTile(
+                    title: Text(t.pages.about.telegramChannel),
+                    trailing: const Icon(FluentIcons.open_24_regular),
+                    onTap: () async {
+                      await UriUtils.tryLaunchAppOrWeb(
+                        Uri.parse(Constants.telegramChannelAppUrl),
+                        Uri.parse(Constants.telegramChannelUrl),
+                      );
+                    },
+                  ),
+                  ListTile(
+                    title: Text(t.pages.about.termsAndConditions),
+                    trailing: const Icon(FluentIcons.open_24_regular),
+                    onTap: () async {
+                      await UriUtils.tryLaunch(Uri.parse(Constants.termsAndConditionsUrl));
+                    },
+                  ),
+                  ListTile(
+                    title: Text(t.pages.about.privacyPolicy),
+                    trailing: const Icon(FluentIcons.open_24_regular),
+                    onTap: () async {
+                      await UriUtils.tryLaunch(Uri.parse(Constants.privacyPolicyUrl));
+                    },
+                  ),
+                ],
+              ]),
+            ),
+          ],
+        ),
       ),
     );
   }

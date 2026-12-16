@@ -99,7 +99,7 @@ class IntroPage extends HookConsumerWidget with PresLogger {
           behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
           child: SingleChildScrollView(
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 620),
+              constraints: BoxConstraints(maxWidth: PlatformUtils.isWindows ? 480 : 620),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -108,10 +108,17 @@ class IntroPage extends HookConsumerWidget with PresLogger {
                       final width = constraints.maxWidth > IntroConst.maxwidth
                           ? IntroConst.maxwidth
                           : constraints.maxWidth;
-                      final size = width * 0.4;
+                      final size = PlatformUtils.isWindows ? (width * .2).clamp(54.0, 94.0) : width * 0.4;
                       return Assets.images.logo.svg(width: size, height: size);
                     },
                   ),
+                  if (PlatformUtils.isWindows) ...[
+                    const Gap(12),
+                    Text(
+                      t.common.appTitle,
+                      style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold),
+                    ),
+                  ],
                   const Gap(16),
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 16),

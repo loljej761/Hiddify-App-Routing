@@ -4,9 +4,11 @@ import 'package:go_router/go_router.dart';
 import 'package:hiddify/core/localization/translations.dart';
 import 'package:hiddify/core/router/dialog/dialog_notifier.dart';
 import 'package:hiddify/core/router/go_router/helper/active_breakpoint_notifier.dart';
+import 'package:hiddify/core/widget/desktop_landscape.dart';
 import 'package:hiddify/features/profile/notifier/active_profile_notifier.dart';
 import 'package:hiddify/features/settings/notifier/config_option/config_option_notifier.dart';
 import 'package:hiddify/features/settings/notifier/reset_tunnel/reset_tunnel_notifier.dart';
+import 'package:hiddify/features/windows_tools/windows_pane.dart';
 import 'package:hiddify/hiddifycore/hiddify_core_service_provider.dart';
 import 'package:hiddify/utils/utils.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -56,6 +58,9 @@ class SettingsPage extends HookConsumerWidget {
     //   },
     // );
 
+    final windows = PlatformUtils.isWindows;
+    final ru = Localizations.localeOf(context).languageCode == 'ru';
+    final profiles = ref.watch(hasAnyProfileProvider).value ?? false;
     return Scaffold(
       appBar: AppBar(
         title: Text(t.pages.settings.title),
@@ -140,66 +145,137 @@ class SettingsPage extends HookConsumerWidget {
           const Gap(8),
         ],
       ),
-      body: ListView(
-        children: [
-          // TipCard(message: t.settings.experimentalMsg),
-          SettingsSection(
-            title: t.pages.settings.general.title,
-            icon: Icons.layers_rounded,
-            namedLocation: context.namedLocation('general'),
-          ),
-          if (ref.watch(hasAnyProfileProvider).value ?? false)
-            SettingsSection(
-              title: t.pages.settings.chain.title,
-              icon: Icons.webhook_rounded,
-              subtitle: Text(t.pages.settings.chain.subtitle),
-              namedLocation: context.namedLocation('chainOptions'),
-            ),
-          SettingsSection(
-            title: t.pages.settings.routing.title,
-            icon: Icons.route_rounded,
-            namedLocation: context.namedLocation('routingOptions'),
-          ),
-          SettingsSection(
-            title: t.pages.settings.dns.title,
-            icon: Icons.dns_rounded,
-            namedLocation: context.namedLocation('dnsOptions'),
-          ),
-          SettingsSection(
-            title: t.pages.settings.inbound.title,
-            icon: Icons.input_rounded,
-            namedLocation: context.namedLocation('inboundOptions'),
-          ),
-          SettingsSection(
-            title: t.pages.settings.tlsTricks.title,
-            icon: Icons.content_cut_rounded,
-            namedLocation: context.namedLocation('tlsTricks'),
-          ),
-          if ((PlatformUtils.isIOS || PlatformUtils.isMacOS) &&
-              ref.watch(hiddifyCoreServiceProvider).core.hasVpnProfile)
-            Material(
-              child: ListTile(
-                title: Text(t.pages.settings.resetTunnel),
-                leading: const Icon(Icons.autorenew_rounded),
-                onTap: () async {
-                  await ref.read(resetTunnelNotifierProvider.notifier).run();
-                },
+      body: windows
+          ? windowsPane(
+              ListView(
+                padding: const EdgeInsets.only(bottom: 12),
+                children: [
+                  WindowsGroup(
+                    children: [
+                      SettingsSection(
+                        title: t.pages.settings.general.title,
+                        icon: Icons.tune_rounded,
+                        subtitle: Text(ru ? 'Язык, оформление и запуск' : 'Language, appearance and startup'),
+                        namedLocation: context.namedLocation('general'),
+                      ),
+                      if (profiles)
+                        SettingsSection(
+                          title: t.pages.settings.chain.title,
+                          icon: Icons.hub_outlined,
+                          subtitle: Text(t.pages.settings.chain.subtitle),
+                          namedLocation: context.namedLocation('chainOptions'),
+                        ),
+                    ],
+                  ),
+                  WindowsSectionTitle(ru ? 'Сеть' : 'Network'),
+                  WindowsGroup(
+                    children: [
+                      SettingsSection(
+                        title: t.pages.settings.routing.title,
+                        icon: Icons.alt_route_rounded,
+                        subtitle: Text(ru ? 'Регион и порядок правил' : 'Region and rule priority'),
+                        namedLocation: context.namedLocation('routingOptions'),
+                      ),
+                      SettingsSection(
+                        title: t.pages.settings.dns.title,
+                        icon: Icons.dns_outlined,
+                        subtitle: Text(
+                          ru ? 'Серверы для поиска адресов сайтов' : 'Servers for looking up site addresses',
+                        ),
+                        namedLocation: context.namedLocation('dnsOptions'),
+                      ),
+                      SettingsSection(
+                        title: t.pages.settings.inbound.title,
+                        icon: Icons.input_rounded,
+                        subtitle: Text(ru ? 'Порты и доступ из локальной сети' : 'Ports and local network access'),
+                        namedLocation: context.namedLocation('inboundOptions'),
+                      ),
+                      SettingsSection(
+                        title: ru ? "Настройки TLS" : t.pages.settings.tlsTricks.title,
+                        icon: Icons.shield_outlined,
+                        subtitle: Text(ru ? 'Параметры защищённого соединения' : 'Secure connection options'),
+                        namedLocation: context.namedLocation('tlsTricks'),
+                      ),
+                    ],
+                  ),
+                  if (Breakpoint(context).isMobile())
+                    WindowsGroup(
+                      children: [
+                        SettingsSection(
+                          title: t.pages.logs.title,
+                          icon: Icons.description_outlined,
+                          namedLocation: context.namedLocation('logs'),
+                        ),
+                        SettingsSection(
+                          title: t.pages.about.title,
+                          icon: Icons.info_outline,
+                          namedLocation: context.namedLocation('about'),
+                        ),
+                      ],
+                    ),
+                ],
               ),
+            )
+          : ListView(
+              children: [
+                // TipCard(message: t.settings.experimentalMsg),
+                SettingsSection(
+                  title: t.pages.settings.general.title,
+                  icon: Icons.layers_rounded,
+                  namedLocation: context.namedLocation('general'),
+                ),
+                if (profiles)
+                  SettingsSection(
+                    title: t.pages.settings.chain.title,
+                    icon: Icons.webhook_rounded,
+                    subtitle: Text(t.pages.settings.chain.subtitle),
+                    namedLocation: context.namedLocation('chainOptions'),
+                  ),
+                SettingsSection(
+                  title: t.pages.settings.routing.title,
+                  icon: Icons.route_rounded,
+                  namedLocation: context.namedLocation('routingOptions'),
+                ),
+                SettingsSection(
+                  title: t.pages.settings.dns.title,
+                  icon: Icons.dns_rounded,
+                  namedLocation: context.namedLocation('dnsOptions'),
+                ),
+                SettingsSection(
+                  title: t.pages.settings.inbound.title,
+                  icon: Icons.input_rounded,
+                  namedLocation: context.namedLocation('inboundOptions'),
+                ),
+                SettingsSection(
+                  title: t.pages.settings.tlsTricks.title,
+                  icon: Icons.content_cut_rounded,
+                  namedLocation: context.namedLocation('tlsTricks'),
+                ),
+                if ((PlatformUtils.isIOS || PlatformUtils.isMacOS) &&
+                    ref.watch(hiddifyCoreServiceProvider).core.hasVpnProfile)
+                  Material(
+                    child: ListTile(
+                      title: Text(t.pages.settings.resetTunnel),
+                      leading: const Icon(Icons.autorenew_rounded),
+                      onTap: () async {
+                        await ref.read(resetTunnelNotifierProvider.notifier).run();
+                      },
+                    ),
+                  ),
+                if (Breakpoint(context).isMobile()) ...[
+                  SettingsSection(
+                    title: t.pages.logs.title,
+                    icon: Icons.description_rounded,
+                    namedLocation: context.namedLocation('logs'),
+                  ),
+                  SettingsSection(
+                    title: t.pages.about.title,
+                    icon: Icons.info_rounded,
+                    namedLocation: context.namedLocation('about'),
+                  ),
+                ],
+              ],
             ),
-          if (Breakpoint(context).isMobile()) ...[
-            SettingsSection(
-              title: t.pages.logs.title,
-              icon: Icons.description_rounded,
-              namedLocation: context.namedLocation('logs'),
-            ),
-            SettingsSection(
-              title: t.pages.about.title,
-              icon: Icons.info_rounded,
-              namedLocation: context.namedLocation('about'),
-            ),
-          ],
-        ],
-      ),
     );
   }
 }
@@ -220,6 +296,39 @@ class SettingsSection extends HookConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    if (PlatformUtils.isWindows) {
+      final theme = Theme.of(context);
+      return Semantics(
+        button: true,
+        child: InkWell(
+          onTap: () => context.go(namedLocation),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+            child: Row(
+              children: [
+                DesktopGlyph(icon),
+                const Gap(10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(title, style: theme.listTileTheme.titleTextStyle),
+                      if (subtitle case final description?)
+                        DefaultTextStyle(
+                          style: theme.listTileTheme.subtitleTextStyle ?? theme.textTheme.bodySmall!,
+                          child: description,
+                        ),
+                    ],
+                  ),
+                ),
+                const Gap(6),
+                Icon(Icons.chevron_right_rounded, color: theme.colorScheme.onSurfaceVariant),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
     return ListTile(
       leading: Icon(icon),
       title: Text(title),

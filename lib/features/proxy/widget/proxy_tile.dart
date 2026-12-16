@@ -107,7 +107,7 @@ class ProxyTile extends HookConsumerWidget with PresLogger {
         proxy.nameWithDetour,
         overflow: TextOverflow.ellipsis,
         style: TextStyle(
-          fontFamily: PlatformUtils.isWindows ? FontFamily.emoji : null,
+          fontFamilyFallback: PlatformUtils.isWindows ? const [FontFamily.emoji] : null,
           color: faded ? theme.colorScheme.onSurface.withValues(alpha: _fadedAlpha) : null,
         ),
       ),
@@ -204,7 +204,17 @@ class ProxyTile extends HookConsumerWidget with PresLogger {
       onLongPress: () async => await ref.read(dialogNotifierProvider.notifier).showProxyInfo(outboundInfo: proxy),
       horizontalTitleGap: 4,
     );
-    return _Quiet(quiet: quiet, child: tile);
+    return _Quiet(
+      quiet: quiet,
+      child: PlatformUtils.isWindows
+          ? Card(
+              margin: const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
+              clipBehavior: Clip.antiAlias,
+              color: selected ? theme.colorScheme.primaryContainer : theme.colorScheme.surfaceContainerLow,
+              child: tile,
+            )
+          : tile,
+    );
   }
 
   Widget _ping(

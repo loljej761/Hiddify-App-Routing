@@ -1,6 +1,9 @@
+import 'dart:isolate';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hiddify/core/localization/fallback_localizations.dart';
+import 'package:hiddify/core/localization/translations.dart' show translationsProvider;
 import 'package:hiddify/features/app_based_routing/model/windows_app_routing.dart';
 import 'package:hiddify/features/windows_tools/quick_site.dart';
 import 'package:hiddify/features/windows_tools/route_choices.dart';
@@ -8,7 +11,37 @@ import 'package:hiddify/features/windows_tools/site_groups.dart';
 import 'package:hiddify/features/windows_tools/tab_bridge.dart';
 import 'package:hiddify/gen/translations.g.dart';
 
+import 'package:hooks_riverpod/hooks_riverpod.dart';
+
+String? Function(int) _reader(SendPort out) => (handle) {
+  out.send(handle);
+  return 'example.org';
+};
+
 void main() {
+  test('hotkey sends only the window handle to the reader even when controller owns a receive port', () async {
+    final port = ReceivePort();
+    addTearDown(port.close);
+    final reader = _reader(port.sendPort);
+    final container = ProviderContainer(
+      overrides: [translationsProvider.overrideWith((ref) => AppLocale.en.buildSync())],
+    );
+    addTearDown(container.dispose);
+    final controller = container.read(
+      Provider((ref) {
+        ref.onDispose(port.close);
+        return QuickSites(ref, reader: reader);
+      }),
+    );
+    final read = port.first.timeout(const Duration(seconds: 3));
+    final pending = controller.offer(12345);
+    // Simulate disposal while the browser is being read. No native dialog in tests.
+    controller.closed = true;
+    await pending;
+    expect(await read, 12345);
+    expect(controller.busy, isFalse);
+  });
+
   test('N02 changing prompt language preserves site routing', () async {
     final ru = await AppLocale.ru.build();
     final en = await AppLocale.en.build();

@@ -9,6 +9,7 @@ import 'package:hiddify/features/app_based_routing/model/mac_routing.dart';
 import 'package:hiddify/features/app_based_routing/model/site_dependencies.dart';
 import 'package:hiddify/features/app_based_routing/model/windows_app_routing.dart';
 import 'package:hiddify/features/app_based_routing/overview/mac_routing_dialog.dart';
+import 'package:hiddify/features/connection/notifier/connection_notifier.dart';
 import 'package:hiddify/features/home/widget/connection_button.dart';
 import 'package:hiddify/features/home/widget/local_proxy_hint.dart';
 import 'package:hiddify/features/profile/notifier/active_profile_notifier.dart';
@@ -40,6 +41,8 @@ class HomePage extends HookConsumerWidget {
       final ru = Localizations.localeOf(context).languageCode == 'ru';
       return DesktopHome(
         title: t.common.appTitle,
+        showAdd: !PlatformUtils.isWindows || profile != null,
+        compactActions: PlatformUtils.isWindows && ref.watch(serviceRunningProvider),
         addLabel: t.pages.profiles.add,
         onAdd: () => ref.read(bottomSheetsNotifierProvider.notifier).showAddProfile(),
         connection: const ConnectionButton(),
@@ -47,7 +50,12 @@ class HomePage extends HookConsumerWidget {
             ? ProfileTile(profile: profile, isMain: true)
             : Card(
                 child: ListTile(
+                  key: PlatformUtils.isWindows ? const ValueKey('profile_add_button') : null,
                   leading: const DesktopGlyph(Icons.add_rounded),
+                  subtitle: PlatformUtils.isWindows
+                      ? Text(ru ? 'Из буфера обмена, файла или по ссылке' : 'From clipboard, file or link')
+                      : null,
+                  trailing: PlatformUtils.isWindows ? const Icon(Icons.chevron_right_rounded) : null,
                   title: Text(t.pages.profiles.add),
                   onTap: () => ref.read(bottomSheetsNotifierProvider.notifier).showAddProfile(),
                 ),
@@ -62,7 +70,9 @@ class HomePage extends HookConsumerWidget {
             leading: const DesktopGlyph(Icons.tune_rounded),
             title: Text(t.pages.home.quickSettings, maxLines: 1, overflow: TextOverflow.ellipsis),
             subtitle: Text(
-              ru ? 'Параметры подключения' : 'Connection settings',
+              PlatformUtils.isWindows
+                  ? (ru ? 'Режим и доступ' : 'Mode and sharing')
+                  : (ru ? 'Параметры подключения' : 'Connection settings'),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             ),
@@ -331,7 +341,7 @@ class DesktopRoutingShortcut extends ConsumerWidget {
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
           ),
-          subtitle: Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis),
+          subtitle: Text(subtitle, maxLines: PlatformUtils.isWindows ? 2 : 1, overflow: TextOverflow.ellipsis),
           trailing: Badge.count(
             count: count,
             isLabelVisible: count > 0,
@@ -385,6 +395,8 @@ class DesktopHome extends StatelessWidget {
     this.delay,
     this.footer,
     this.hint,
+    this.showAdd = true,
+    this.compactActions = true,
   });
   final String title;
   final String addLabel;
@@ -397,6 +409,8 @@ class DesktopHome extends StatelessWidget {
   final Widget? delay;
   final Widget? footer;
   final Widget? hint;
+  final bool showAdd;
+  final bool compactActions;
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -405,11 +419,16 @@ class DesktopHome extends StatelessWidget {
         child: Align(
           alignment: Alignment.topCenter,
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 856),
+            constraints: BoxConstraints(maxWidth: PlatformUtils.isWindows ? 720 : 856),
             child: LayoutBuilder(
               builder: (context, box) {
                 final small = PlatformUtils.isWindows;
-                final wide = box.maxWidth >= (small ? 536 : 680) && MediaQuery.textScalerOf(context).scale(14) <= 16;
+                final actionWidth = !small
+                    ? 680
+                    : compactActions || box.maxHeight < 420
+                    ? 516
+                    : 594;
+                final wide = box.maxWidth >= actionWidth && MediaQuery.textScalerOf(context).scale(14) <= 16;
                 final pad = small || box.maxWidth < 500 ? 16.0 : 28.0;
                 return SingleChildScrollView(
                   padding: EdgeInsets.fromLTRB(pad, small ? 0 : 18, pad, small ? 8 : 28),
@@ -433,14 +452,14 @@ class DesktopHome extends StatelessWidget {
                             Flexible(
                               child: Align(alignment: Alignment.centerRight, child: hint),
                             ),
-                          if (box.maxWidth < 500)
+                          if (showAdd && box.maxWidth < 500)
                             IconButton.filledTonal(
                               key: const ValueKey('profile_add_button'),
                               onPressed: onAdd,
                               tooltip: addLabel,
                               icon: const Icon(Icons.add),
                             )
-                          else
+                          else if (showAdd)
                             OutlinedButton.icon(
                               key: const ValueKey('profile_add_button'),
                               onPressed: onAdd,

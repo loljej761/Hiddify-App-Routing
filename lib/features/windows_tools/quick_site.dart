@@ -35,6 +35,11 @@ String? quickHost(String raw) {
   }
 }
 
+// Keep this closure outside QuickSites. Closures in offer share a context
+// containing Ref and native resources that cannot cross an isolate boundary.
+Future<String?> _readWindow(int handle, String? Function(int) reader) =>
+    Isolate.run(() => reader(handle)).timeout(const Duration(seconds: 5));
+
 String? _read(int handle) => using((arena) {
   final read = DynamicLibrary.executable()
       .lookupFunction<Int32 Function(IntPtr, Pointer<Utf16>), int Function(int, Pointer<Utf16>)>('ReadQuickSite');
@@ -190,8 +195,9 @@ final quickSites = Provider((ref) {
 });
 
 class QuickSites {
-  QuickSites(this.ref);
+  QuickSites(this.ref, {this.reader = _read});
   final Ref ref;
+  final String? Function(int) reader;
   static const channel = MethodChannel('com.hiddify.app/quick_site');
   bool closed = false;
   bool busy = false;
@@ -243,7 +249,7 @@ class QuickSites {
     final token = epoch;
     checkingPage = true;
     try {
-      final host = await Isolate.run(() => _read(-hwnd));
+      final host = await _readWindow(-hwnd, reader);
       if (closed || busy || token != epoch || host == null || win.GetForegroundWindow() != hwnd) return;
       final root = serviceRoot(host);
       final current = ref.read(WindowsAppRouting.preferences);
@@ -324,7 +330,7 @@ class QuickSites {
     busy = true;
     final tr = ref.read(translationsProvider).value ?? TranslationsEn();
     try {
-      final host = detected ?? await Isolate.run(() => _read(handle)).timeout(const Duration(seconds: 5));
+      final host = detected ?? await _readWindow(handle, reader);
       if (closed || token != null && token != epoch) return;
       if (stalled != null && (host == null || serviceRoot(host) != stalled || win.GetForegroundWindow() != handle)) {
         detector.previous.removeWhere((_, value) => value == stalled);

@@ -113,7 +113,9 @@ class ProxiesOverviewPage extends HookConsumerWidget with PresLogger {
                     itemCount: items.length,
                     gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                       crossAxisCount: crossAxisCount,
-                      mainAxisExtent: 72,
+                      mainAxisExtent: PlatformUtils.isWindows
+                          ? 80 + (MediaQuery.textScalerOf(context).scale(14) - 14).clamp(0, 40) * 2
+                          : 72,
                     ),
                     itemBuilder: (context, index) {
                       final proxy = items[index];

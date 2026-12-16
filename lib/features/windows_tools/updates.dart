@@ -10,6 +10,7 @@ import 'package:go_router/go_router.dart';
 import 'package:hiddify/core/model/constants.dart';
 import 'package:hiddify/core/preferences/preferences_provider.dart';
 import 'package:hiddify/core/utils/preferences_utils.dart';
+import 'package:hiddify/core/widget/desktop_landscape.dart';
 import 'package:hiddify/features/app_based_routing/model/windows_app_routing.dart';
 import 'package:hiddify/features/window/notifier/window_notifier.dart';
 import 'package:hiddify/features/windows_tools/control.dart';
@@ -23,7 +24,7 @@ import 'package:win32/win32.dart' as win;
 
 export 'package:hiddify/features/windows_tools/route_backup.dart' show routingBackup;
 
-const revision = 14;
+const revision = 15;
 const routingBase = '5.9.15';
 // Order is explicit. Never infer compatibility from a larger upstream version.
 const supportedBases = [routingBase];
@@ -582,9 +583,12 @@ class _Updates extends ConsumerState<UpdateSection> {
     final update = list.where((e) => e.order > currentOrder).firstOrNull;
     final actions = <Widget>[
       ListTile(
+        leading: MediaQuery.sizeOf(context).width < 460 ? null : const DesktopGlyph(Icons.system_update_alt_rounded),
         title: const Text('Проверить обновления'),
-        subtitle: Text('Windows x64 · ${installedBuild ? '' : 'Portable '}$currentTag$stamp'),
-        trailing: const Icon(Icons.refresh),
+        subtitle: Text('Windows x64${installedBuild ? '' : ' · Portable'}$stamp'),
+        trailing: status.loading
+            ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2))
+            : const Icon(Icons.refresh_rounded),
         onTap: blocked
             ? null
             : () {
@@ -629,8 +633,8 @@ class _Updates extends ConsumerState<UpdateSection> {
         ),
       if (prefs != null)
         SwitchListTile(
-          title: const Text('Проверять GitHub раз в день'),
-          subtitle: const Text('Включая тестовые версии Windows. Установка с подтверждением.'),
+          title: const Text('Проверять обновления раз в день'),
+          subtitle: const Text('Включая тестовые версии. Установка с подтверждением.'),
           value: ref.watch(automatic),
           onChanged: ref.read(automatic.notifier).update,
         ),

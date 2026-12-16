@@ -11,7 +11,7 @@ import 'package:hiddify/features/log/overview/logs_modals.dart';
 import 'package:hiddify/features/profile/add/add_profile_modal.dart';
 import 'package:hiddify/features/profile/overview/profiles_modal.dart';
 import 'package:hiddify/utils/link_parsers.dart';
-
+import 'package:hiddify/utils/platform_utils.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 part 'bottom_sheets_notifier.g.dart';
@@ -75,7 +75,8 @@ class BottomSheetsNotifier extends _$BottomSheetsNotifier {
 
   Future<void> showProfilesOverview() async => await _show(isScrollControlled: true, child: const ProfilesModal());
 
-  Future<void> showQuickSettings() async => await _show(isScrollControlled: false, child: const QuickSettingsModal());
+  Future<void> showQuickSettings() async =>
+      await _show(isScrollControlled: PlatformUtils.isWindows, child: const QuickSettingsModal());
 
   Future<void> showLogsShare() async => await _show(isScrollControlled: false, child: const LogsShareModal());
 

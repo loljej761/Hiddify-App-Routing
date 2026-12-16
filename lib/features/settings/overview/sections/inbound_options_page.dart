@@ -8,6 +8,7 @@ import 'package:hiddify/features/settings/data/config_option_repository.dart';
 import 'package:hiddify/features/settings/widget/lan_sharing_tile.dart';
 import 'package:hiddify/features/settings/widget/preference_tile.dart';
 import 'package:hiddify/features/settings/widget/proxy_secret_editor.dart';
+import 'package:hiddify/features/windows_tools/windows_pane.dart';
 import 'package:hiddify/singbox/model/singbox_config_enum.dart';
 import 'package:hiddify/utils/utils.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -41,112 +42,115 @@ class InboundOptionsPage extends HookConsumerWidget with AppLogger {
 
     return Scaffold(
       appBar: AppBar(title: Text(text.title)),
-      body: ListView(
-        children: [
-          ChoicePreferenceWidget(
-            selected: mode,
-            preferences: ref.watch(ConfigOptions.serviceMode.notifier),
-            choices: ServiceMode.choices,
-            title: text.serviceMode,
-            icon: Icons.tune_rounded,
-            presentChoice: (value) => value.present(t),
-          ),
-          SwitchListTile.adaptive(
-            title: Text(text.strictRoute),
-            secondary: const Icon(Icons.merge_rounded),
-            value: ref.watch(ConfigOptions.strictRoute),
-            onChanged: ref.read(ConfigOptions.strictRoute.notifier).update,
-          ),
-          ChoicePreferenceWidget(
-            selected: ref.watch(ConfigOptions.tunImplementation),
-            preferences: ref.watch(ConfigOptions.tunImplementation.notifier),
-            choices: TunImplementation.values,
-            title: text.tunImplementation,
-            icon: Icons.trip_origin_rounded,
-            presentChoice: (value) => value.present(t),
-          ),
-          _GroupHeader(text.localProxy),
-          ValuePreferenceWidget(
-            value: mixedPort,
-            preferences: ref.watch(ConfigOptions.mixedPort.notifier),
-            title: text.mixedPort,
-            icon: Icons.device_hub_rounded,
-            inputToValue: int.tryParse,
-            digitsOnly: true,
-            validateInput: portApartFrom(lanPort),
-            presentValue: localPort,
-            trailing: SwitchPreferenceWidget(preference: ConfigOptions.enableMixedPort),
-          ),
-          SwitchListTile.adaptive(
-            title: Text(text.localProxyInVpn),
-            subtitle: Text(text.localProxyInVpnHint),
-            secondary: const Icon(Icons.vpn_lock_rounded),
-            value: ref.watch(ConfigOptions.localProxyInVpn),
-            onChanged: ref.read(ConfigOptions.localProxyInVpn.notifier).update,
-          ),
-          SwitchListTile.adaptive(
-            title: Text(text.localProxyAuth),
-            subtitle: Text(
-              mode == ServiceMode.systemProxy
-                  ? '${text.localProxyAuthHint}\n${text.notAsSystemProxy}'
-                  : text.localProxyAuthHint,
+      body: windowsPane(
+        ListView(
+          children: [
+            ChoicePreferenceWidget(
+              selected: mode,
+              preferences: ref.watch(ConfigOptions.serviceMode.notifier),
+              choices: ServiceMode.choices,
+              title: text.serviceMode,
+              icon: Icons.tune_rounded,
+              presentChoice: (value) => value.present(t),
             ),
-            secondary: const Icon(Icons.password_rounded),
-            value: localAuth,
-            onChanged: ref.read(ConfigOptions.localProxyAuth.notifier).update,
-          ),
-          if (localAuth) const _ProxySecretTile(),
-          _GroupHeader(text.lanGroup),
-          const LanSharingPreferenceWidget(),
-          ValuePreferenceWidget(
-            value: lanPort,
-            preferences: ref.watch(ConfigOptions.lanSharingPort.notifier),
-            title: text.lanSharingPort,
-            icon: Icons.lan_rounded,
-            inputToValue: int.tryParse,
-            digitsOnly: true,
-            validateInput: portApartFrom(mixedPort),
-          ),
-          const _ProxySecretTile(),
-          if (tproxy || redirect || direct) _GroupHeader(text.otherPorts),
-          if (tproxy)
+            SwitchListTile.adaptive(
+              title: Text(text.strictRoute),
+              secondary: const Icon(Icons.merge_rounded),
+              value: ref.watch(ConfigOptions.strictRoute),
+              onChanged: ref.read(ConfigOptions.strictRoute.notifier).update,
+            ),
+            ChoicePreferenceWidget(
+              selected: ref.watch(ConfigOptions.tunImplementation),
+              preferences: ref.watch(ConfigOptions.tunImplementation.notifier),
+              choices: TunImplementation.values,
+              title: text.tunImplementation,
+              icon: Icons.trip_origin_rounded,
+              presentChoice: (value) => value.present(t),
+            ),
+            _GroupHeader(text.localProxy),
             ValuePreferenceWidget(
-              value: ref.watch(ConfigOptions.tproxyPort),
-              preferences: ref.watch(ConfigOptions.tproxyPort.notifier),
-              title: text.tproxyPort,
+              value: mixedPort,
+              preferences: ref.watch(ConfigOptions.mixedPort.notifier),
+              title: text.mixedPort,
               icon: Icons.device_hub_rounded,
               inputToValue: int.tryParse,
               digitsOnly: true,
-              validateInput: isPort,
-              presentValue: port,
-              trailing: SwitchPreferenceWidget(preference: ConfigOptions.enableTproxyPort),
+              validateInput: portApartFrom(lanPort),
+              presentValue: localPort,
+              trailing: SwitchPreferenceWidget(preference: ConfigOptions.enableMixedPort),
             ),
-          if (redirect)
+            SwitchListTile.adaptive(
+              title: Text(text.localProxyInVpn),
+              subtitle: Text(text.localProxyInVpnHint),
+              secondary: const Icon(Icons.vpn_lock_rounded),
+              value: ref.watch(ConfigOptions.localProxyInVpn),
+              onChanged: ref.read(ConfigOptions.localProxyInVpn.notifier).update,
+            ),
+            SwitchListTile.adaptive(
+              title: Text(text.localProxyAuth),
+              subtitle: Text(
+                mode == ServiceMode.systemProxy
+                    ? '${text.localProxyAuthHint}\n${text.notAsSystemProxy}'
+                    : text.localProxyAuthHint,
+              ),
+              secondary: const Icon(Icons.password_rounded),
+              value: localAuth,
+              onChanged: ref.read(ConfigOptions.localProxyAuth.notifier).update,
+            ),
+            if (localAuth) const _ProxySecretTile(),
+            _GroupHeader(text.lanGroup),
+            const LanSharingPreferenceWidget(),
             ValuePreferenceWidget(
-              value: ref.watch(ConfigOptions.redirectPort),
-              preferences: ref.watch(ConfigOptions.redirectPort.notifier),
-              title: text.redirectPort,
-              icon: Icons.device_hub_rounded,
+              value: lanPort,
+              preferences: ref.watch(ConfigOptions.lanSharingPort.notifier),
+              title: text.lanSharingPort,
+              icon: Icons.lan_rounded,
               inputToValue: int.tryParse,
               digitsOnly: true,
-              validateInput: isPort,
-              presentValue: port,
-              trailing: SwitchPreferenceWidget(preference: ConfigOptions.enableRedirectPort),
+              validateInput: portApartFrom(mixedPort),
             ),
-          if (direct)
-            ValuePreferenceWidget(
-              value: ref.watch(ConfigOptions.directPort),
-              preferences: ref.watch(ConfigOptions.directPort.notifier),
-              title: text.directPort,
-              icon: Icons.device_hub_rounded,
-              inputToValue: int.tryParse,
-              digitsOnly: true,
-              validateInput: isPort,
-              presentValue: port,
-              trailing: SwitchPreferenceWidget(preference: ConfigOptions.enableDirectPort),
-            ),
-          const Gap(16),
-        ],
+            const _ProxySecretTile(),
+            if (tproxy || redirect || direct) _GroupHeader(text.otherPorts),
+            if (tproxy)
+              ValuePreferenceWidget(
+                value: ref.watch(ConfigOptions.tproxyPort),
+                preferences: ref.watch(ConfigOptions.tproxyPort.notifier),
+                title: text.tproxyPort,
+                icon: Icons.device_hub_rounded,
+                inputToValue: int.tryParse,
+                digitsOnly: true,
+                validateInput: isPort,
+                presentValue: port,
+                trailing: SwitchPreferenceWidget(preference: ConfigOptions.enableTproxyPort),
+              ),
+            if (redirect)
+              ValuePreferenceWidget(
+                value: ref.watch(ConfigOptions.redirectPort),
+                preferences: ref.watch(ConfigOptions.redirectPort.notifier),
+                title: text.redirectPort,
+                icon: Icons.device_hub_rounded,
+                inputToValue: int.tryParse,
+                digitsOnly: true,
+                validateInput: isPort,
+                presentValue: port,
+                trailing: SwitchPreferenceWidget(preference: ConfigOptions.enableRedirectPort),
+              ),
+            if (direct)
+              ValuePreferenceWidget(
+                value: ref.watch(ConfigOptions.directPort),
+                preferences: ref.watch(ConfigOptions.directPort.notifier),
+                title: text.directPort,
+                icon: Icons.device_hub_rounded,
+                inputToValue: int.tryParse,
+                digitsOnly: true,
+                validateInput: isPort,
+                presentValue: port,
+                trailing: SwitchPreferenceWidget(preference: ConfigOptions.enableDirectPort),
+              ),
+            const Gap(16),
+          ],
+        ),
+        surface: true,
       ),
     );
   }

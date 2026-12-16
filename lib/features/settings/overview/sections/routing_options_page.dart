@@ -18,6 +18,7 @@ import 'package:hiddify/features/app_based_routing/overview/auto_selection_notif
 import 'package:hiddify/features/route_rules/notifier/rules_notifier.dart';
 import 'package:hiddify/features/route_rules/widget/rule_tile.dart';
 import 'package:hiddify/features/settings/data/config_option_repository.dart';
+import 'package:hiddify/features/windows_tools/windows_pane.dart';
 import 'package:hiddify/singbox/model/singbox_config_enum.dart';
 import 'package:hiddify/utils/utils.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -65,20 +66,23 @@ class RoutingOptionsPage extends HookConsumerWidget {
         ],
       ),
       // the built-in rules are always there, so the list is never empty
-      body: ReorderableListView.builder(
-        padding: const EdgeInsets.only(bottom: 56 + 16 + 16),
-        buildDefaultDragHandles: false,
-        header: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            // native, so it applies before every rule
-            if (PlatformUtils.isAndroid) const _AppBasedRoutingSection(),
-            const _PinnedOptions(),
-          ],
+      body: windowsPane(
+        ReorderableListView.builder(
+          padding: const EdgeInsets.only(bottom: 56 + 16 + 16),
+          buildDefaultDragHandles: false,
+          header: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // native, so it applies before every rule
+              if (PlatformUtils.isAndroid) const _AppBasedRoutingSection(),
+              const _PinnedOptions(),
+            ],
+          ),
+          onReorder: ref.read(rulesNotifierProvider.notifier).reorder,
+          itemBuilder: (context, index) => RuleTile(key: Key('$index'), index: index, rule: rules[index]),
+          itemCount: rules.length,
         ),
-        onReorder: ref.read(rulesNotifierProvider.notifier).reorder,
-        itemBuilder: (context, index) => RuleTile(key: Key('$index'), index: index, rule: rules[index]),
-        itemCount: rules.length,
+        surface: true,
       ),
       floatingActionButton: FloatingActionButton(
         tooltip: t.pages.settings.routing.routeRule.add,

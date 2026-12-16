@@ -83,14 +83,16 @@ class ProfileTile extends HookConsumerWidget {
     final card = Card(
       margin: EdgeInsets.zero,
       shape: RoundedRectangleBorder(
-        side: desktopMain
+        side: PlatformUtils.isWindows && !isMain && profile.active
+            ? BorderSide(color: theme.colorScheme.primary.withValues(alpha: .65), width: 1.5)
+            : desktopMain
             ? BorderSide(color: theme.colorScheme.outlineVariant.withValues(alpha: .65))
             : profile.active
             ? BorderSide(color: theme.colorScheme.outline)
             : BorderSide.none,
         borderRadius: showLinks ? ProfileTileConst.topOnlyBorderRadius : ProfileTileConst.cardBorderRadius,
       ),
-      elevation: profile.active ? 0 : 1,
+      elevation: profile.active || PlatformUtils.isWindows ? 0 : 1,
       child: IntrinsicHeight(
         child: ConstrainedBox(
           constraints: BoxConstraints(minHeight: desktopMain ? 68 : 48),
@@ -115,6 +117,11 @@ class ProfileTile extends HookConsumerWidget {
                 if (profile.active) VerticalDivider(width: 1, color: theme.colorScheme.outline) else const Gap(1),
               ],
               Expanded(child: _body(context, t, theme, subInfo, showActionButton, handleTap, showLinks)),
+              if (PlatformUtils.isWindows && !isMain && profile.active)
+                Padding(
+                  padding: const EdgeInsetsDirectional.only(end: 14),
+                  child: Icon(Icons.check_circle_rounded, size: 20, color: theme.colorScheme.primary),
+                ),
             ],
           ),
         ),
@@ -187,8 +194,8 @@ class ProfileTile extends HookConsumerWidget {
       maxLines: 2,
       overflow: TextOverflow.ellipsis,
       style: theme.textTheme.titleMedium?.copyWith(
-        fontFamily: PlatformUtils.isWindows && !isMain ? FontFamily.emoji : theme.textTheme.titleMedium?.fontFamily,
-        fontFamilyFallback: PlatformUtils.isWindows && isMain ? const [FontFamily.emoji] : null,
+        fontFamily: theme.textTheme.titleMedium?.fontFamily,
+        fontFamilyFallback: PlatformUtils.isWindows ? const [FontFamily.emoji] : null,
       ),
       semanticsLabel: isMain || profile.active
           ? t.pages.profiles.activeProfileName(name: profile.name)

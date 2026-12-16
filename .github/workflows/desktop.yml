@@ -97,9 +97,9 @@ jobs:
           $key = 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\HiddifyAppRouting'
           if (Test-Path $key) { throw 'Expected a clean runner' }
           $setup = 'Hiddify-App-Routing-Setup-x64.exe'
-          $old = "$env:RUNNER_TEMP\r13.exe"
-          Invoke-WebRequest "https://github.com/$env:GITHUB_REPOSITORY/releases/download/v5.9.15-r13/$setup" -OutFile $old
-          if ((Get-FileHash $old).Hash -ne '7b4b474ab45c6a37de27accfeb07b70e8cc03de0e32ac482dba33f0beefac4ea') { throw 'r13 checksum' }
+          $old = "$env:RUNNER_TEMP\r14.exe"
+          Invoke-WebRequest "https://github.com/$env:GITHUB_REPOSITORY/releases/download/v5.9.15-r14/$setup" -OutFile $old
+          if ((Get-FileHash $old).Hash -ne 'd90dcc174e45aff848a58a9875f329d0770307367d1a1839c7627e70798712e6') { throw 'r14 checksum' }
           $folder = "$env:ProgramFiles\Hiddify App Routing"
           function Install-RouteVersion($file, $version) {
             $proc = Start-Process $file -ArgumentList '/S' -Wait -PassThru -WindowStyle Hidden
@@ -108,7 +108,7 @@ jobs:
             if ($info.DisplayVersion -ne $version -or $info.InstallLocation -ne $folder) { throw 'Invalid registration' }
             Write-Host "Installed $version"
           }
-          Install-RouteVersion $old '5.9.15-r13'
+          Install-RouteVersion $old '5.9.15-r14'
           $baseline = (Get-FileHash "$folder\data\app.so").Hash
           $data = "$folder\hiddify_portable_data"
           New-Item "$data\configs" -ItemType Directory -Force | Out-Null
@@ -121,10 +121,10 @@ jobs:
               if ((Get-FileHash $item.Path).Hash -ne $item.Hash) { throw 'Changed user data' }
             }
           }
-          Install-RouteVersion "$PWD\out\$setup" '5.9.15-r14'
+          Install-RouteVersion "$PWD\out\$setup" '5.9.15-r15'
           Test-PreservedData
           if ((Get-FileHash "$folder\data\app.so").Hash -ne (Get-FileHash 'build/windows/x64/runner/Release/data/app.so').Hash) { throw 'Upgrade failed' }
-          Install-RouteVersion $old '5.9.15-r13'
+          Install-RouteVersion $old '5.9.15-r14'
           Test-PreservedData
           if ((Get-FileHash "$folder\data\app.so").Hash -ne $baseline) { throw 'Rollback failed' }
   macos:

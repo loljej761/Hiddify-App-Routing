@@ -4,7 +4,7 @@
 !include "x64.nsh"
 
 !define NAME "Hiddify App Routing"
-!define VERSION "5.9.15-r14"
+!define VERSION "5.9.15-r15"
 !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\HiddifyAppRouting"
 !define RUN_KEY "Software\Microsoft\Windows\CurrentVersion\Run"
 !define STARTUP_APPROVED "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"
@@ -17,7 +17,7 @@ RequestExecutionLevel admin
 SetCompressor /SOLID lzma
 ShowInstDetails show
 ShowUninstDetails show
-VIProductVersion "5.9.15.14"
+VIProductVersion "5.9.15.15"
 VIAddVersionKey "ProductName" "${NAME}"
 VIAddVersionKey "FileDescription" "Hiddify App Routing Setup"
 VIAddVersionKey "FileVersion" "${VERSION}"
