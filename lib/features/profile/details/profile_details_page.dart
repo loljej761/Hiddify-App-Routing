@@ -14,6 +14,7 @@ import 'package:hiddify/core/notification/in_app_notification_controller.dart';
 import 'package:hiddify/features/profile/details/json_editor.dart';
 import 'package:hiddify/features/profile/details/profile_details_notifier.dart';
 import 'package:hiddify/features/profile/model/profile_entity.dart';
+import 'package:hiddify/features/profile/notifier/profile_notifier.dart';
 import 'package:hiddify/utils/utils.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -37,6 +38,8 @@ class ProfileDetailsPage extends HookConsumerWidget with PresLogger {
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final t = ref.watch(translationsProvider).requireValue;
+    final ru = Platform.isWindows && t.$meta.locale.languageCode == 'ru';
+    final title = ru ? 'Профиль подключения' : t.pages.profileDetails.title;
     final formKey = useMemoized(() => GlobalKey<FormState>());
     final provider = profileDetailsNotifierProvider(id);
 
@@ -44,7 +47,10 @@ class ProfileDetailsPage extends HookConsumerWidget with PresLogger {
         .watch(ProfileDetailsNotifierProvider(id))
         .when(
           data: (data) {
-            final isLoading = data.loadingState is AsyncLoading;
+            final remote = Platform.isWindows && data.profile is RemoteProfileEntity;
+            final updater = updateProfileNotifierProvider(id);
+            final updating = remote && ref.watch(updater).isLoading;
+            final isLoading = data.loadingState is AsyncLoading || updating;
             final userOverride = data.profile.userOverride ?? const UserOverride();
             final sliderFocusNode = useFocusNode(
               onKeyEvent: (node, event) {
@@ -61,7 +67,7 @@ class ProfileDetailsPage extends HookConsumerWidget with PresLogger {
             );
             return Scaffold(
               appBar: AppBar(
-                title: Text(t.pages.profileDetails.title),
+                title: Text(title),
                 actions: [
                   TextButton.icon(
                     onPressed: isLoading || !data.isDetailsChanged
@@ -69,6 +75,7 @@ class ProfileDetailsPage extends HookConsumerWidget with PresLogger {
                         : () async {
                             if (formKey.currentState!.validate()) {
                               await ref.read(provider.notifier).save().then((success) {
+                                if (!context.mounted || (Platform.isWindows && !success)) return;
                                 ref
                                     .read(inAppNotificationControllerProvider)
                                     .showSuccessToast(t.pages.profiles.msg.save.success);
@@ -86,250 +93,291 @@ class ProfileDetailsPage extends HookConsumerWidget with PresLogger {
               // that scrolled, the wheel over the editor scrolled only the editor and its end stayed
               // below the window. The details scroll on their own past half the height.
               body: LayoutBuilder(
-                builder: (context, box) => Column(
-                  children: [
-                    ConstrainedBox(
-                      constraints: BoxConstraints(maxHeight: box.maxHeight / 2),
-                      child: SingleChildScrollView(
-                        child: Form(
-                          key: formKey,
-                          child: Column(
-                            children: [
-                              Padding(
-                                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                                child: CustomTextFormField(
-                                  maxLines: 1,
-                                  initialValue: userOverride.name ?? data.profile.name,
-                                  validator: (value) =>
-                                      (value?.isEmpty ?? true) ? t.pages.profileDetails.form.emptyName : null,
-                                  onChanged: (value) => ref
-                                      .read(ProfileDetailsNotifierProvider(id).notifier)
-                                      .setUserOverride(userOverride.copyWith(name: value)),
-                                  label: t.common.name,
-                                  hint: t.pages.profileDetails.form.nameHint,
-                                ),
-                              ),
-                              if (data.profile case RemoteProfileEntity(:final url))
+                builder: (context, box) {
+                  final editor = Column(
+                    children: [
+                      ConstrainedBox(
+                        constraints: BoxConstraints(maxHeight: box.maxHeight / 2),
+                        child: SingleChildScrollView(
+                          child: Form(
+                            key: formKey,
+                            child: Column(
+                              children: [
                                 Padding(
                                   padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        t.common.url,
-                                        style: theme.textTheme.labelMedium!.copyWith(
-                                          color: theme.colorScheme.onSurface,
-                                        ),
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                      const Gap(4),
-                                      SelectableText(
-                                        url,
-                                        style: theme.textTheme.bodySmall!.copyWith(
-                                          color: theme.colorScheme.onSurfaceVariant,
-                                        ),
-                                      ),
-                                    ],
+                                  child: CustomTextFormField(
+                                    maxLines: 1,
+                                    initialValue: userOverride.name ?? data.profile.name,
+                                    validator: (value) =>
+                                        (value?.isEmpty ?? true) ? t.pages.profileDetails.form.emptyName : null,
+                                    onChanged: (value) => ref
+                                        .read(ProfileDetailsNotifierProvider(id).notifier)
+                                        .setUserOverride(userOverride.copyWith(name: value)),
+                                    label: t.common.name,
+                                    hint: t.pages.profileDetails.form.nameHint,
                                   ),
                                 ),
-                              const Divider(indent: 16, endIndent: 16),
-                              if (data.profile case RemoteProfileEntity(:final options)) ...[
-                                SwitchListTile.adaptive(
-                                  title: Text(
-                                    t.pages.profileDetails.form.disableAutoUpdate,
-                                    style: theme.textTheme.titleSmall!.copyWith(color: theme.colorScheme.onSurface),
-                                  ),
-                                  value: userOverride.isAutoUpdateDisable,
-                                  onChanged: (value) => ref
-                                      .read(ProfileDetailsNotifierProvider(id).notifier)
-                                      .setUserOverride(userOverride.copyWith(isAutoUpdateDisable: value)),
-                                ),
-                                AnimatedSize(
-                                  alignment: Alignment.topCenter,
-                                  duration: const Duration(milliseconds: 300),
-                                  curve: Curves.easeInOut,
-                                  child: !userOverride.isAutoUpdateDisable
-                                      ? Column(
-                                          children: [
-                                            const Divider(indent: 16, endIndent: 16),
-                                            const Gap(12),
-                                            Padding(
-                                              padding: const EdgeInsets.symmetric(horizontal: 16),
-                                              child: Row(
-                                                children: [
-                                                  Expanded(
-                                                    child: Text(
-                                                      t.pages.profileDetails.form.autoUpdateInterval,
-                                                      style: theme.textTheme.titleSmall!.copyWith(
-                                                        color: theme.colorScheme.onSurface,
-                                                      ),
-                                                    ),
-                                                  ),
-                                                  Text(
-                                                    _genSliderText(t, userOverride.updateInterval ?? 0),
-                                                    style: theme.textTheme.labelSmall!.copyWith(
-                                                      color: theme.colorScheme.onSurfaceVariant,
-                                                    ),
-                                                  ),
-                                                ],
-                                              ),
-                                            ),
-                                            const Gap(4),
-                                            Padding(
-                                              padding: const EdgeInsets.symmetric(horizontal: 10),
-                                              child: Slider(
-                                                focusNode: sliderFocusNode,
-                                                value: _intervalSlider(userOverride, options).value,
-                                                // the subscription's own interval can be longer than
-                                                // the 96 hours offered (a week, 168): the slider is
-                                                // made long enough to show it, where a value past
-                                                // its end failed its assertion
-                                                max: _intervalSlider(userOverride, options).max,
-                                                divisions: _intervalSlider(userOverride, options).max.toInt(),
-                                                label: (userOverride.updateInterval ?? 0).toString(),
-                                                onChanged: (double value) => ref
-                                                    .read(ProfileDetailsNotifierProvider(id).notifier)
-                                                    .setUserOverride(
-                                                      userOverride.copyWith(updateInterval: value.toInt()),
-                                                    ),
-                                              ),
-                                            ),
-                                          ],
-                                        )
-                                      : const SizedBox.shrink(),
-                                ),
-                                const Divider(indent: 16, endIndent: 16),
-                              ],
-                              if (Platform.isWindows || Platform.isLinux)
-                                ListTile(
-                                  title: Text(t.pages.profileDetails.form.adminPreference),
-                                  subtitle: Text(switch (userOverride.adminPreference) {
-                                    UserAdminPreference.unset => t.pages.profileDetails.form.adminPreferenceAskEachTime,
-                                    UserAdminPreference.preferAdmin =>
-                                      t.pages.profileDetails.form.adminPreferencePreferAdmin,
-                                    UserAdminPreference.preferNoAdmin =>
-                                      t.pages.profileDetails.form.adminPreferencePreferNoAdmin,
-                                  }),
-                                  trailing: userOverride.adminPreference == UserAdminPreference.unset
-                                      ? null
-                                      : TextButton(
-                                          onPressed: () => ref
-                                              .read(ProfileDetailsNotifierProvider(id).notifier)
-                                              .setUserOverride(
-                                                userOverride.copyWith(adminPreference: UserAdminPreference.unset),
-                                              ),
-                                          child: Text(t.pages.profileDetails.form.adminPreferenceReset),
-                                        ),
-                                  dense: true,
-                                ),
-                              if (Platform.isWindows || Platform.isLinux) const Divider(indent: 16, endIndent: 16),
-                              ListTile(
-                                title: Text(t.pages.profileDetails.lastUpdate),
-                                leading: const Icon(FluentIcons.history_24_regular),
-                                subtitle: Text(data.profile.lastUpdate.format()),
-                                dense: true,
-                              ),
-                              if (data.profile case RemoteProfileEntity(:final subInfo?)) ...[
-                                const Divider(indent: 16, endIndent: 16),
-                                Align(
-                                  alignment: AlignmentDirectional.centerStart,
-                                  child: Padding(
-                                    padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+                                if (data.profile case RemoteProfileEntity(:final url))
+                                  Padding(
+                                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                                     child: Column(
                                       crossAxisAlignment: CrossAxisAlignment.start,
                                       children: [
-                                        Text.rich(
-                                          style: Theme.of(context).textTheme.bodySmall,
-                                          TextSpan(
-                                            children: [
-                                              _buildSubProp(
-                                                FluentIcons.arrow_upload_16_regular,
-                                                subInfo.upload.size(),
-                                                t.components.subscriptionInfo.upload,
-                                              ),
-                                              const TextSpan(text: "     "),
-                                              _buildSubProp(
-                                                FluentIcons.arrow_download_16_regular,
-                                                subInfo.download.size(),
-                                                t.components.subscriptionInfo.download,
-                                              ),
-                                              const TextSpan(text: "     "),
-                                              _buildSubProp(
-                                                FluentIcons.arrow_bidirectional_up_down_16_regular,
-                                                subInfo.total.size(),
-                                                t.components.subscriptionInfo.total,
-                                              ),
-                                            ],
+                                        Text(
+                                          ru ? 'Подписка' : t.common.url,
+                                          style: theme.textTheme.labelMedium!.copyWith(
+                                            color: theme.colorScheme.onSurface,
                                           ),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
                                         ),
-                                        const Gap(12),
-                                        Text.rich(
-                                          style: Theme.of(context).textTheme.bodySmall,
-                                          TextSpan(
-                                            children: [
-                                              _buildSubProp(
-                                                FluentIcons.clock_dismiss_20_regular,
-                                                subInfo.expire.format(),
-                                                t.components.subscriptionInfo.expireDate,
-                                              ),
-                                            ],
+                                        const Gap(4),
+                                        SelectableText(
+                                          url,
+                                          style: theme.textTheme.bodySmall!.copyWith(
+                                            color: theme.colorScheme.onSurfaceVariant,
                                           ),
                                         ),
                                       ],
                                     ),
                                   ),
-                                ),
+                                const Divider(indent: 16, endIndent: 16),
+                                if (data.profile case RemoteProfileEntity(:final options)) ...[
+                                  if (remote)
+                                    ListTile(
+                                      leading: updating
+                                          ? const SizedBox.square(
+                                              dimension: 20,
+                                              child: CircularProgressIndicator(strokeWidth: 2),
+                                            )
+                                          : const Icon(Icons.refresh),
+                                      title: Text(ru ? 'Обновить подписку' : t.pages.profiles.update),
+                                      subtitle: Text(
+                                        [
+                                          data.profile.lastUpdate.format(),
+                                          if (ru && data.isDetailsChanged) 'Сначала сохраните изменения',
+                                          if (ru && data.profile.active) 'Возможно переподключение VPN',
+                                        ].join(' · '),
+                                      ),
+                                      onTap: isLoading || data.isDetailsChanged
+                                          ? null
+                                          : () async {
+                                              await ref
+                                                  .read(updater.notifier)
+                                                  .updateProfile(data.profile as RemoteProfileEntity);
+                                              if (context.mounted && !ref.read(updater).hasError) {
+                                                ref.invalidate(provider);
+                                              }
+                                            },
+                                    ),
+                                  SwitchListTile.adaptive(
+                                    title: Text(
+                                      ru
+                                          ? 'Отключить автообновление подписки'
+                                          : t.pages.profileDetails.form.disableAutoUpdate,
+                                      style: theme.textTheme.titleSmall!.copyWith(color: theme.colorScheme.onSurface),
+                                    ),
+                                    value: userOverride.isAutoUpdateDisable,
+                                    onChanged: (value) => ref
+                                        .read(ProfileDetailsNotifierProvider(id).notifier)
+                                        .setUserOverride(userOverride.copyWith(isAutoUpdateDisable: value)),
+                                  ),
+                                  AnimatedSize(
+                                    alignment: Alignment.topCenter,
+                                    duration: const Duration(milliseconds: 300),
+                                    curve: Curves.easeInOut,
+                                    child: !userOverride.isAutoUpdateDisable
+                                        ? Column(
+                                            children: [
+                                              const Divider(indent: 16, endIndent: 16),
+                                              const Gap(12),
+                                              Padding(
+                                                padding: const EdgeInsets.symmetric(horizontal: 16),
+                                                child: Row(
+                                                  children: [
+                                                    Expanded(
+                                                      child: Text(
+                                                        t.pages.profileDetails.form.autoUpdateInterval,
+                                                        style: theme.textTheme.titleSmall!.copyWith(
+                                                          color: theme.colorScheme.onSurface,
+                                                        ),
+                                                      ),
+                                                    ),
+                                                    Text(
+                                                      _genSliderText(t, userOverride.updateInterval ?? 0),
+                                                      style: theme.textTheme.labelSmall!.copyWith(
+                                                        color: theme.colorScheme.onSurfaceVariant,
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
+                                              ),
+                                              const Gap(4),
+                                              Padding(
+                                                padding: const EdgeInsets.symmetric(horizontal: 10),
+                                                child: Slider(
+                                                  focusNode: sliderFocusNode,
+                                                  value: _intervalSlider(userOverride, options).value,
+                                                  // the subscription's own interval can be longer than
+                                                  // the 96 hours offered (a week, 168): the slider is
+                                                  // made long enough to show it, where a value past
+                                                  // its end failed its assertion
+                                                  max: _intervalSlider(userOverride, options).max,
+                                                  divisions: _intervalSlider(userOverride, options).max.toInt(),
+                                                  label: (userOverride.updateInterval ?? 0).toString(),
+                                                  onChanged: (double value) => ref
+                                                      .read(ProfileDetailsNotifierProvider(id).notifier)
+                                                      .setUserOverride(
+                                                        userOverride.copyWith(updateInterval: value.toInt()),
+                                                      ),
+                                                ),
+                                              ),
+                                            ],
+                                          )
+                                        : const SizedBox.shrink(),
+                                  ),
+                                  const Divider(indent: 16, endIndent: 16),
+                                ],
+                                if (Platform.isWindows || Platform.isLinux)
+                                  ListTile(
+                                    title: Text(t.pages.profileDetails.form.adminPreference),
+                                    subtitle: Text(switch (userOverride.adminPreference) {
+                                      UserAdminPreference.unset =>
+                                        t.pages.profileDetails.form.adminPreferenceAskEachTime,
+                                      UserAdminPreference.preferAdmin =>
+                                        t.pages.profileDetails.form.adminPreferencePreferAdmin,
+                                      UserAdminPreference.preferNoAdmin =>
+                                        t.pages.profileDetails.form.adminPreferencePreferNoAdmin,
+                                    }),
+                                    trailing: userOverride.adminPreference == UserAdminPreference.unset
+                                        ? null
+                                        : TextButton(
+                                            onPressed: () => ref
+                                                .read(ProfileDetailsNotifierProvider(id).notifier)
+                                                .setUserOverride(
+                                                  userOverride.copyWith(adminPreference: UserAdminPreference.unset),
+                                                ),
+                                            child: Text(t.pages.profileDetails.form.adminPreferenceReset),
+                                          ),
+                                    dense: true,
+                                  ),
+                                if (Platform.isWindows || Platform.isLinux) const Divider(indent: 16, endIndent: 16),
+                                if (!remote)
+                                  ListTile(
+                                    title: Text(t.pages.profileDetails.lastUpdate),
+                                    leading: const Icon(FluentIcons.history_24_regular),
+                                    subtitle: Text(data.profile.lastUpdate.format()),
+                                    dense: true,
+                                  ),
+                                if (data.profile case RemoteProfileEntity(:final subInfo?)) ...[
+                                  const Divider(indent: 16, endIndent: 16),
+                                  Align(
+                                    alignment: AlignmentDirectional.centerStart,
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Text.rich(
+                                            style: Theme.of(context).textTheme.bodySmall,
+                                            TextSpan(
+                                              children: [
+                                                _buildSubProp(
+                                                  FluentIcons.arrow_upload_16_regular,
+                                                  subInfo.upload.size(),
+                                                  t.components.subscriptionInfo.upload,
+                                                ),
+                                                const TextSpan(text: "     "),
+                                                _buildSubProp(
+                                                  FluentIcons.arrow_download_16_regular,
+                                                  subInfo.download.size(),
+                                                  t.components.subscriptionInfo.download,
+                                                ),
+                                                const TextSpan(text: "     "),
+                                                _buildSubProp(
+                                                  FluentIcons.arrow_bidirectional_up_down_16_regular,
+                                                  subInfo.total.size(),
+                                                  t.components.subscriptionInfo.total,
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                          const Gap(12),
+                                          Text.rich(
+                                            style: Theme.of(context).textTheme.bodySmall,
+                                            TextSpan(
+                                              children: [
+                                                _buildSubProp(
+                                                  FluentIcons.clock_dismiss_20_regular,
+                                                  subInfo.expire.format(),
+                                                  t.components.subscriptionInfo.expireDate,
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                                const Divider(),
                               ],
-                              const Divider(),
-                            ],
+                            ),
                           ),
                         ),
                       ),
-                    ),
-                    Expanded(
-                      child: switch (data.config) {
-                        AsyncData(value: final config) =>
-                          config.isJson
-                              ? JsonEditor(
-                                  expandedObjects: const ["outbounds", "endpoints"],
-                                  onChanged: (value) {
-                                    if (value == null) return;
-                                    try {
-                                      const encoder = JsonEncoder.withIndent('  ');
-                                      ref.read(provider.notifier).setContent(encoder.convert(value));
-                                    } catch (e) {
-                                      ref.read(provider.notifier).setContent("$value");
-                                    }
-                                  },
-                                  enableHorizontalScroll: true,
-                                  json: config.text,
-                                )
-                              : TextFormField(
-                                  initialValue: config.text,
-                                  onChanged: (value) {
-                                    ref.read(provider.notifier).setContent(value);
-                                  },
-                                  maxLines: null,
-                                  expands: true,
-                                  textAlignVertical: TextAlignVertical.top,
-                                  decoration: const InputDecoration(
-                                    border: InputBorder.none,
-                                    contentPadding: EdgeInsets.only(left: 5, top: 8, bottom: 8),
+                      Expanded(
+                        child: switch (data.config) {
+                          AsyncData(value: final config) =>
+                            config.isJson
+                                ? JsonEditor(
+                                    expandedObjects: const ["outbounds", "endpoints"],
+                                    onChanged: (value) {
+                                      if (value == null) return;
+                                      try {
+                                        const encoder = JsonEncoder.withIndent('  ');
+                                        ref.read(provider.notifier).setContent(encoder.convert(value));
+                                      } catch (e) {
+                                        ref.read(provider.notifier).setContent("$value");
+                                      }
+                                    },
+                                    enableHorizontalScroll: true,
+                                    json: config.text,
+                                  )
+                                : TextFormField(
+                                    initialValue: config.text,
+                                    onChanged: (value) {
+                                      ref.read(provider.notifier).setContent(value);
+                                    },
+                                    maxLines: null,
+                                    expands: true,
+                                    textAlignVertical: TextAlignVertical.top,
+                                    decoration: const InputDecoration(
+                                      border: InputBorder.none,
+                                      contentPadding: EdgeInsets.only(left: 5, top: 8, bottom: 8),
+                                    ),
                                   ),
-                                ),
-                        AsyncError(:final error) => Center(child: Text(t.presentShortError(error))),
-                        // only the editor waits for a large config; the details above can be edited
-                        _ => const Center(child: CircularProgressIndicator()),
-                      },
+                          AsyncError(:final error) => Center(child: Text(t.presentShortError(error))),
+                          // only the editor waits for a large config; the details above can be edited
+                          _ => const Center(child: CircularProgressIndicator()),
+                        },
+                      ),
+                    ],
+                  );
+                  if (!remote) return editor;
+                  return AbsorbPointer(
+                    absorbing: updating,
+                    child: ExcludeFocus(
+                      excluding: updating,
+                      child: KeyedSubtree(key: ValueKey(data.profile.lastUpdate), child: editor),
                     ),
-                  ],
-                ),
+                  );
+                },
               ),
             );
           },
           error: (error, stackTrace) => Scaffold(
-            appBar: AppBar(title: Text(t.pages.profileDetails.title)),
+            appBar: AppBar(title: Text(title)),
             body: Center(
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
@@ -342,7 +390,7 @@ class ProfileDetailsPage extends HookConsumerWidget with PresLogger {
             ),
           ),
           loading: () => Scaffold(
-            appBar: AppBar(title: Text(t.pages.profileDetails.title)),
+            appBar: AppBar(title: Text(title)),
             body: const Center(child: CircularProgressIndicator()),
           ),
         );

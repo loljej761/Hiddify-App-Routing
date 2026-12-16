@@ -290,6 +290,8 @@ class DesktopRoutingShortcut extends ConsumerWidget {
     final ru = Localizations.localeOf(context).languageCode == 'ru';
     final apps = mac != null
         ? [...mac.apps.map((app) => app.split("/").last), ...mac.sites]
+        : routing.excluding
+        ? routing.activeExceptions
         : routing.combined
         ? [...routing.selected, ...routing.sites]
         : routing.isSelective

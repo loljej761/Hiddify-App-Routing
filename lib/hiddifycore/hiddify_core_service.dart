@@ -361,7 +361,7 @@ class HiddifyCoreService with InfraLogger {
   /// Applies a changed config to the running core: first as a hot reload, which keeps the core
   /// (and its connections) running; when the core cannot hot reload it (e.g. the TUN inbound
   /// changed) or the hot reload fails, the core is restarted instead.
-  TaskEither<String, Unit> reload(String path, String name, bool disableMemoryLimit) {
+  TaskEither<String, Unit> reload(String path, String name, bool disableMemoryLimit, {bool allowRestart = true}) {
     return TaskEither(() async {
       loggy.debug("hot reloading");
       // a connection in the VPN service or a Network Extension reloads there: their control port
@@ -380,11 +380,14 @@ class HiddifyCoreService with InfraLogger {
             StartRequest(configPath: path, configName: name, disableMemoryLimit: disableMemoryLimit),
           );
           if (res.messageType == MessageType.EMPTY) return right(unit);
+          if (!allowRestart) return left('Live update rejected');
           loggy.info("hot reload not applied, restarting: ${res.messageType} ${res.message}");
         } on GrpcError catch (e) {
+          if (!allowRestart) return left('Live update unavailable');
           loggy.warning("hot reload failed, restarting: $e");
         }
       }
+      if (!allowRestart) return left("Live update unavailable");
       return restart(path, name, disableMemoryLimit).run();
     });
   }

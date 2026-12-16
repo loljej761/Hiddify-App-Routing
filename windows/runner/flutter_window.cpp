@@ -1,4 +1,5 @@
 #include "flutter_window.h"
+#include "quick_site.h"
 
 #include <flutter/method_channel.h>
 #include <flutter/plugin_registrar_windows.h>
@@ -100,6 +101,18 @@ bool FlutterWindow::OnCreate() {
   RegisterPlugins(flutter_controller_->engine());
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
   RegisterDesktopStatusChannel();
+  quick_channel_ = std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
+      flutter_controller_->engine()->messenger(), "com.hiddify.app/quick_site",
+      &flutter::StandardMethodCodec::GetInstance());
+  quick_channel_->SetMethodCallHandler([this](const auto& call, auto result) {
+    if (call.method_name() == "register") {
+      UnregisterHotKey(GetHandle(), quick_site::kHotkey);
+      result->Success(flutter::EncodableValue(
+          RegisterHotKey(GetHandle(), quick_site::kHotkey, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'V') != FALSE));
+    } else {
+      result->NotImplemented();
+    }
+  });
   session_channel_ =
       std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
           flutter_controller_->engine()->messenger(), "com.hiddify.app/session",
@@ -218,6 +231,8 @@ void FlutterWindow::EndSession(HWND hwnd) {
 
 void FlutterWindow::OnDestroy() {
   SetTaskbarStatusOverlay("none");
+  UnregisterHotKey(GetHandle(), quick_site::kHotkey);
+  quick_channel_ = nullptr;
   session_channel_ = nullptr;
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
@@ -231,6 +246,13 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
                               LPARAM const lparam) noexcept {
   switch (message) {
+    case WM_HOTKEY:
+      if (wparam == quick_site::kHotkey && quick_channel_) {
+        quick_channel_->InvokeMethod("add", std::make_unique<flutter::EncodableValue>(
+            reinterpret_cast<int64_t>(GetForegroundWindow())));
+        return 0;
+      }
+      break;
     // A setup run while the app is open closes it through the Restart Manager
     // (CloseApplications=force), which sends WM_QUERYENDSESSION and WM_ENDSESSION with
     // ENDSESSION_CLOSEAPP, as Windows does at logoff, and then waits for the app to exit. An app
@@ -261,6 +283,13 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   }
 
   switch (message) {
+    case WM_HOTKEY:
+      if (wparam == quick_site::kHotkey && quick_channel_) {
+        quick_channel_->InvokeMethod("add", std::make_unique<flutter::EncodableValue>(
+            reinterpret_cast<int64_t>(GetForegroundWindow())));
+        return 0;
+      }
+      break;
     case WM_FONTCHANGE:
       flutter_controller_->engine()->ReloadSystemFonts();
       break;

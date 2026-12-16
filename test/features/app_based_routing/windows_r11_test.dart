@@ -24,7 +24,7 @@ void main() {
     final loaded = loadRoute(encodeRoute(games), work);
     expect(loaded.targets, ['games.example']);
     expect(loaded.selected, ['Game.exe']);
-    expect(loaded.pinned, containsAll(['Game.exe', 'Mail.exe']));
+    expect(loaded.pinned, work.pinned);
     expect(loadRoute(encodeRoute(work), loaded).sites, ['work.example']);
   });
 

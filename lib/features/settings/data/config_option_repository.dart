@@ -609,16 +609,20 @@ abstract class ConfigOptions {
         defaultTargetPlatform == TargetPlatform.macOS && (mode == ServiceMode.tun || mode == ServiceMode.systemProxy)
         ? ref.watch(MacRouting.preferences)
         : null;
+    if (defaultTargetPlatform == TargetPlatform.windows && mode == ServiceMode.tun) {
+      // A pin or its position is presentation state, never a reason to reload the running core.
+      ref.watch(WindowsAppRouting.preferences.select((route) => route.encode(includePins: false)));
+    }
     final windowsRouting = mac != null
         ? mac.route
         : (defaultTargetPlatform == TargetPlatform.windows && mode == ServiceMode.tun
-              ? ref.watch(WindowsAppRouting.preferences)
+              ? ref.read(WindowsAppRouting.preferences)
               : const WindowsAppRouting());
     final windows = defaultTargetPlatform == TargetPlatform.windows;
     final gaming = windows && ref.watch(tools.game);
     final blockTrackers = windows && ref.watch(tools.privacy);
     final podkop =
-        mac?.podkop ?? (windows && (windowsRouting.bySite || windowsRouting.isSelective) && ref.watch(tools.podkop));
+        mac?.podkop ?? (windows && windowsRouting.supportsPodkop && ref.watch(tools.podkop));
     final routingRules = windowsRouting.effectiveRules(
       [
         if (blockTrackers)

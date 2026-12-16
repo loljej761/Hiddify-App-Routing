@@ -1,12 +1,15 @@
 // Prod channel entrypoint. Twin file: lib/main.dart, the dev channel one.
 // The Makefile picks between the two through CHANNEL, so keep them in sync.
 
+import 'dart:io' show Platform;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_driver/driver_extension.dart';
 import 'package:hiddify/bootstrap.dart';
 import 'package:hiddify/core/model/environment.dart';
+import 'package:hiddify/features/windows_tools/quick_site.dart' show previewSiteCard;
 
 Future<void> main(List<String> args) async {
   // Behind --dart-define=driver=true — see the note in lib/main.dart.
@@ -15,6 +18,9 @@ Future<void> main(List<String> args) async {
   }
 
   final widgetsBinding = WidgetsFlutterBinding.ensureInitialized();
+  if (Platform.isWindows && args.length == 1 && args.single == '--site-card-preview') {
+    return previewSiteCard();
+  }
 
   // The bars stay transparent (MainActivity turns on edge-to-edge); setting their colors
   // calls window APIs Android 15 deprecates and ignores.

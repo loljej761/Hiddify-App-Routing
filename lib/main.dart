@@ -1,6 +1,8 @@
 // Dev channel entrypoint. Twin file: lib/main_prod.dart, the prod channel one.
 // The Makefile picks between the two through CHANNEL, so keep them in sync.
 
+import 'dart:io' show Platform;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
@@ -8,6 +10,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_driver/driver_extension.dart';
 import 'package:hiddify/bootstrap.dart';
 import 'package:hiddify/core/model/environment.dart';
+import 'package:hiddify/features/windows_tools/quick_site.dart' show previewSiteCard;
 
 Future<void> main(List<String> args) async {
   // Debug and profile builds that ask for it: lets an external client tap, type
@@ -22,6 +25,9 @@ Future<void> main(List<String> args) async {
   }
 
   final widgetsBinding = WidgetsFlutterBinding.ensureInitialized();
+  if (Platform.isWindows && args.length == 1 && args.single == '--site-card-preview') {
+    return previewSiteCard();
+  }
   // final widgetsBinding = SentryWidgetsFlutterBinding.ensureInitialized();
   // debugPaintSizeEnabled = true;
 

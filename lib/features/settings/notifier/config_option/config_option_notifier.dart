@@ -12,6 +12,7 @@ import 'package:hiddify/features/connection/model/connection_status.dart';
 import 'package:hiddify/features/connection/notifier/connection_notifier.dart';
 import 'package:hiddify/features/profile/notifier/active_profile_notifier.dart';
 import 'package:hiddify/features/settings/data/config_option_repository.dart';
+import 'package:hiddify/features/windows_tools/route_application.dart';
 import 'package:hiddify/utils/custom_loggers.dart';
 import 'package:hiddify/utils/platform_utils.dart';
 import 'package:json_path/json_path.dart';
@@ -49,6 +50,17 @@ class ConfigOptionNotifier extends _$ConfigOptionNotifier with AppLogger {
     if (next == applied) return;
     _applying = true;
     try {
+      if (Platform.isWindows &&
+          next.enableTun &&
+          applied?.enableTun != false &&
+          deferRouteChange(ref.read(routeApplication).confirmed ?? applied?.routeRule, next.routeRule)) {
+        final profile = ref.read(activeProfileProvider).valueOrNull;
+        if (profile == null || applied == null || ref.read(connectionNotifierProvider).valueOrNull is! Connected) {
+          return;
+        }
+        await ref.read(connectionRepositoryProvider).updateWindowsRoutes(profile, next.routeRule);
+        return;
+      }
       final connection = ref.read(connectionNotifierProvider.notifier);
       if (applied?.enableTun != next.enableTun || applied?.routerMode != next.routerMode) {
         loggy.debug("tun or router mode changed, reconnecting");

@@ -455,8 +455,8 @@ class CoreInterfaceDesktopTun extends CoreInterfaceDesktop {
     if (!_usingAdminBg) return null;
     try {
       return await _sendToService(path, name, disableMemoryLimit, restart: false);
-    } catch (error) {
-      loggy.info('the VPN service did not hot reload, restarting: $error');
+    } catch (_) {
+      loggy.info('The VPN service declined a live update');
       return false;
     }
   }

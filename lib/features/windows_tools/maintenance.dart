@@ -1,34 +1,21 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
-import 'package:go_router/go_router.dart';
 import 'package:hiddify/features/app_based_routing/model/windows_app_routing.dart';
 import 'package:hiddify/features/connection/notifier/connection_notifier.dart';
-import 'package:hiddify/features/profile/model/profile_entity.dart';
 import 'package:hiddify/features/profile/notifier/active_profile_notifier.dart';
-import 'package:hiddify/features/profile/notifier/profile_notifier.dart';
 import 'package:hiddify/features/settings/data/config_option_repository.dart';
 import 'package:hiddify/features/windows_tools/control.dart';
+import 'package:hiddify/features/windows_tools/health.dart';
+import 'package:hiddify/features/windows_tools/local_port.dart';
 import 'package:hiddify/features/windows_tools/network.dart';
+import 'package:hiddify/features/windows_tools/ports.dart';
 import 'package:hiddify/features/windows_tools/router_dns.dart';
+import 'package:hiddify/features/windows_tools/site_scan.dart' show publicName;
+import 'package:hiddify/features/windows_tools/updates.dart';
 import 'package:hiddify/singbox/model/singbox_config_enum.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
-List<String> siteInput(String raw) {
-  final names = <String>{};
-  for (final token in raw.split(RegExp(r'[\s;]+'))) {
-    if (token.isEmpty) continue;
-    if (!token.contains('/') && !token.contains(':') && !token.contains('?') && !token.contains('#')) {
-      names.addAll(WindowsAppRouting.domains(token));
-      continue;
-    }
-    final uri = Uri.tryParse(token.contains('://') ? token : 'https://$token');
-    if (uri == null || !['https', 'http'].contains(uri.scheme) || uri.userInfo.isNotEmpty || uri.host.isEmpty) {
-      throw const FormatException();
-    }
-    names.addAll(WindowsAppRouting.domains(uri.host));
-  }
-  return names.toList();
-}
+export 'site_input.dart' show siteInput;
 
 class ShortcutTile extends ConsumerWidget {
   const ShortcutTile({super.key});
@@ -87,149 +74,143 @@ class ShortcutTile extends ConsumerWidget {
 }
 
 class MaintenanceSection extends ConsumerStatefulWidget {
-  const MaintenanceSection({super.key});
+  const MaintenanceSection({super.key, this.manual = const []});
+  final List<Widget> manual;
   @override
   ConsumerState<MaintenanceSection> createState() => _Maintenance();
 }
 
 class _Maintenance extends ConsumerState<MaintenanceSection> {
   List<String> report = [];
-  Map<String, int>? routes;
+  String summary = "";
   bool busy = false;
-  Future<void> check({bool snapshot = false}) async {
+  Future<void> check({String? site}) async {
     final live = ref.read(serviceRunningProvider);
     final tun = ref.read(ConfigOptions.serviceMode) == ServiceMode.tun;
     final config = ref.read(WindowsAppRouting.preferences);
-    final local = ref.read(ConfigOptions.enableClashApi);
-    final port = ref.read(ConfigOptions.clashApiPort);
-    final router = ref.read(podkop) && tun && (config.bySite || config.isSelective);
+    final api = ref.read(releaseChecks.notifier).check;
+    final router = ref.read(podkop) && tun && config.supportsPodkop;
     final profile = ref.read(activeProfileProvider).valueOrNull;
     setState(() {
       busy = true;
-      routes = null;
+      summary = '';
       report = [];
     });
     final lines = <String>[];
-    Map<String, int>? found;
-    if (!snapshot) {
-      if (profile == null) lines.add('Добавьте профиль и выберите его на главном экране.');
+    var issues = 0;
+    try {
+      if (profile == null) lines.add('Добавьте профиль подключения и выберите его на главном экране.');
       if (!live) lines.add('VPN выключен. Проверяется текущая сеть.');
       if (config.custom && !tun) lines.add('Правила программ и сайтов требуют режима VPN (TUN).');
       if (config.needsSelection) {
         lines.add('Откройте «Программы» и выберите приложения или верните обычные правила.');
       }
+      final ports = ref.read(portAssignments);
+      final servers = ref.read(portPool).sessions.keys.toList();
+      lines.addAll(ports.conflicts(servers));
+      issues = lines.length;
+      try {
+        lines.addAll(portReport(ports, servers, localListeners()));
+      } catch (_) {
+        issues++;
+        lines.add('Не удалось проверить локальные порты TCP.');
+      }
       if (router) {
+        final missing = await RouterDns.discover() == null;
+        if (missing) issues++;
         lines.add(
-          await RouterDns.discover() == null
+          missing
               ? 'Podkop не нашёл DNS роутера. Проверьте DNS адаптера или отключите совместимость.'
               : 'DNS роутера для Podkop найден.',
         );
       }
-      try {
-        final addresses = await InternetAddress.lookup('github.com').timeout(const Duration(seconds: 5));
-        if (addresses.isEmpty) throw const SocketException('DNS');
-        lines.add('Системный DNS отвечает.');
-        try {
-          final socket = await Socket.connect('github.com', 443, timeout: const Duration(seconds: 5));
-          socket.destroy();
-          lines.add('Соединение с GitHub на порту 443 установлено. У отдельных сайтов маршрут может отличаться.');
-        } catch (_) {
-          lines.add('DNS работает, но GitHub недоступен на порту 443. Проверьте правила и выбранный сервер.');
-        }
-      } catch (_) {
-        lines.add('Не удалось получить адрес GitHub. Проверьте DNS и подключение к сети.');
-      }
+      if (!mounted) return;
+      lines.addAll(
+        await networkChecks(
+          running: live,
+          site: site,
+          dns: (host) async => (await InternetAddress.lookup(host)).isNotEmpty,
+          api: api,
+          onFailures: (n) => issues += n,
+          https: siteResponds,
+        ),
+      );
       lines.add('Память окна Hiddify · ${formatBytes(ProcessInfo.currentRss)}');
-    }
-    if (live) {
-      if (local) {
-        try {
-          final rows = await DesktopTraffic.connections(port);
-          if (snapshot) found = DesktopTraffic.routes(rows);
-          lines.add('Открытых соединений · ${rows.length}');
-        } catch (_) {
-          lines.add('Нет ответа от локального API. Переподключите VPN и проверьте порт Clash.');
-        }
-      } else {
-        lines.add('Для просмотра маршрутов включите локальный API Clash.');
-      }
-    } else if (snapshot) {
-      lines.add('Подключите VPN и откройте нужное приложение.');
+    } catch (_) {
+      issues++;
+      lines.add('Не удалось завершить проверку. Повторите попытку.');
     }
     if (mounted) {
       setState(() {
         busy = false;
         report = lines;
-        routes = found;
+        summary = issues == 0 ? 'Базовые проверки пройдены' : 'Требуют внимания · $issues';
       });
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final profile = ref.watch(activeProfileProvider).valueOrNull;
-    final live = ref.watch(serviceRunningProvider);
+    final config = ref.watch(WindowsAppRouting.preferences);
+    final hosts = {...config.sites, ...config.directSites}.where(publicName).toList();
     return ExpansionTile(
-      title: const Text('Диагностика и профили'),
+      title: const Text('Диагностика'),
       leading: const Icon(Icons.monitor_heart_outlined),
       children: [
         ListTile(
           title: const Text('Проверить подключение'),
-          subtitle: const Text('Режим VPN, DNS, подключение к github.com и память'),
+          subtitle: const Text('Ядро, системный DNS, API обновлений и память'),
           leading: const Icon(Icons.troubleshoot),
           onTap: busy ? null : check,
-        ),
-        ListTile(
-          title: const Text('Маршруты программ сейчас'),
-          subtitle: const Text('Снимок открытых соединений по данным ядра. Нажмите для обновления.'),
-          leading: const Icon(Icons.route_outlined),
-          onTap: busy ? null : () => check(snapshot: true),
+          trailing: hosts.isEmpty
+              ? null
+              : PopupMenuButton<String>(
+                  enabled: !busy,
+                  icon: const Icon(Icons.language),
+                  tooltip: 'Включить сайт в проверку HTTPS',
+                  onSelected: (host) => check(site: host),
+                  itemBuilder: (_) => [for (final host in hosts) PopupMenuItem(value: host, child: Text(host))],
+                ),
         ),
         if (busy) const LinearProgressIndicator(),
-        for (final text in report) ListTile(dense: true, title: Text(text)),
-        if (live && routes != null)
-          for (final row in (routes!.entries.toList()..sort((a, b) => b.value.compareTo(a.value))).take(60))
-            ListTile(dense: true, title: Text(row.key), trailing: Text(row.value.toString())),
-        const RouteSlots(),
-        if (profile is RemoteProfileEntity) ...[
-          ListTile(
-            title: const Text('Расписание обновления профиля'),
-            subtitle: const Text('Изменить интервал в настройках активного профиля'),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () {
-              final router = GoRouter.of(context);
-              Navigator.pop(context);
-              router.goNamed('profileDetails', pathParameters: {'id': profile.id});
-            },
+        if (report.isNotEmpty)
+          ExpansionTile(
+            title: Text(summary),
+            subtitle: const Text('Подробности проверки'),
+            children: [for (final text in report) ListTile(dense: true, title: Text(text))],
           ),
-          ListTile(
-            title: const Text('Обновить профиль сейчас'),
-            trailing: const Icon(Icons.refresh),
-            onTap: ref.watch(updateProfileNotifierProvider(profile.id)).isLoading
-                ? null
-                : () async {
-                    await ref.read(updateProfileNotifierProvider(profile.id).notifier).updateProfile(profile);
-                    if (mounted) {
-                      setState(
-                        () => report = [
-                          if (ref.read(updateProfileNotifierProvider(profile.id)).hasError)
-                            'Ошибка обновления профиля. Проверьте соединение.'
-                          else
-                            'Обновление профиля завершено.',
-                        ],
-                      );
-                    }
-                  },
-          ),
-        ] else
-          const ListTile(title: Text('Обновление по расписанию доступно для профилей по ссылке.')),
+        ExpansionTile(
+          title: const Text('Дополнительные проверки'),
+          subtitle: const Text('Внешний IP, пинг, потери, скорость и тест браузера'),
+          children: widget.manual,
+        ),
       ],
     );
   }
 }
 
 class RouteSlots extends ConsumerWidget {
-  const RouteSlots({super.key});
+  const RouteSlots({super.key, this.openPrograms});
+  final VoidCallback? openPrograms;
+  static String describe(WindowsAppRouting route) {
+    final mode = route.excluding
+        ? 'Исключения'
+        : !route.custom
+        ? 'По профилю'
+        : route.combined
+        ? 'Программы и сайты'
+        : route.bySite
+        ? 'Только сайты'
+        : 'Только программы';
+    final apps = route.excluding
+        ? route.directApps.length
+        : route.isSelective
+        ? route.selected.length
+        : 0;
+    final sites = route.excluding ? route.directSites.length : route.activeVpnSites.length;
+    return '$mode · программ $apps · сайтов $sites';
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final slots = ref.watch(routePresets);
@@ -241,17 +222,26 @@ class RouteSlots extends ConsumerWidget {
         if (!tun) {
           ScaffoldMessenger.of(
             context,
-          ).showSnackBar(const SnackBar(content: Text('Включите режим VPN (TUN), чтобы применить профиль.')));
+          ).showSnackBar(const SnackBar(content: Text('Включите режим VPN (TUN), чтобы применить набор правил.')));
           return;
         }
-        final next = loadRoute(saved, current);
+        if (ref.read(WindowsAppRouting.preferences) != current || ref.read(routePresets) != slots) return;
+        late final WindowsAppRouting next;
+        try {
+          next = loadRoute(saved, current);
+        } on FormatException {
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(const SnackBar(content: Text('Не удалось прочитать набор. Правила не изменены.')));
+          return;
+        }
         await ref.read(WindowsAppRouting.preferences.notifier).update(next);
         if (context.mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               content: Text(
                 ref.read(WindowsAppRouting.preferences) == next
-                    ? 'Применён профиль «$name»'
+                    ? 'Применён набор правил «$name»'
                     : 'Не удалось сохранить маршрут.',
               ),
             ),
@@ -275,6 +265,12 @@ class RouteSlots extends ConsumerWidget {
         );
         if (ok != true || !context.mounted) return;
       }
+      if (ref.read(WindowsAppRouting.preferences) != current || ref.read(routePresets) != slots) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('Правила изменились. Повторите действие.')));
+        return;
+      }
       final entries = {...slots};
       if (action == 'delete') {
         entries.remove(name);
@@ -285,22 +281,29 @@ class RouteSlots extends ConsumerWidget {
     }
 
     return ExpansionTile(
-      title: const Text('Профили маршрутизации'),
-      subtitle: const Text('Сохраните текущие программы, сайты и режим вместе.'),
+      title: const Text('Наборы правил'),
+      leading: const Icon(Icons.folder_copy_outlined),
+      subtitle: const Text('Программы, сайты и режим. Сервер не меняется.'),
       children: [
+        if (openPrograms != null)
+          ListTile(
+            leading: const Icon(Icons.apps),
+            title: const Text('Наборы программ'),
+            subtitle: const Text('Меняют список программ и сохраняют активные сайты'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: openPrograms,
+          ),
         for (final name in routeSlots)
           Builder(
             builder: (ctx) {
               final saved = slots[name];
-              final route = saved == null ? null : WindowsAppRouting.decode(saved);
+              final route = saved == null ? null : WindowsAppRouting.tryDecode(saved);
               final active = saved != null && saved == encodeRoute(current) && tun;
-              final label = route == null
+              final label = route == null && saved != null
+                  ? 'Набор недоступен'
+                  : route == null
                   ? 'Сохранить текущие правила'
-                  : route.excluding
-                  ? 'Исключения · ${route.exceptionCount}'
-                  : !route.custom
-                  ? 'Обычные правила'
-                  : 'Программы · ${route.isSelective ? route.selected.length : 0}   Сайты · ${route.bySite ? route.targets.length : 0}';
+                  : describe(route);
               return ListTile(
                 title: Text(name),
                 subtitle: Text(label),

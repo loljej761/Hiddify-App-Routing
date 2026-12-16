@@ -34,7 +34,7 @@ void main() {
     const config = WindowsAppRouting(pinned: ['Music.exe']);
     final next = config.useApps(sets['Игра']!);
     expect(next.selected, ['game.exe', 'chat.exe']);
-    expect(next.pinned, ['Music.exe', 'game.exe', 'chat.exe']);
+    expect(next.pinned, config.pinned);
     expect(next.needsSelection, isFalse);
     expect(() => config.useApps(['bad.cmd']), throwsArgumentError);
   });

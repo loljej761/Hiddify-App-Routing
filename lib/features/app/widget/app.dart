@@ -93,6 +93,7 @@ class App extends HookConsumerWidget with WidgetsBindingObserver, PresLogger {
       });
       // outside a store, a new release is offered once a day, a while after the start
       final updateCheck = Timer(const Duration(seconds: 20), () async {
+        if (PlatformUtils.isWindows) return; // ControlLayer schedules Windows routing updates.
         final release = await ref.read(appUpdateNotifierProvider.notifier).checkOnStart();
         if (release == null) return;
         await ref

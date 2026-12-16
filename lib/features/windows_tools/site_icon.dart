@@ -121,6 +121,9 @@ const siteMarks = <String, (IconData, Color)>{
   }
 }
 
+// Pick the higher WCAG contrast against an opaque brand or fallback tile.
+Color siteForeground(Color background) => background.computeLuminance() > .179 ? Colors.black : Colors.white;
+
 class SiteIcon extends StatelessWidget {
   const SiteIcon(this.host, {super.key, this.bytes});
   final Uint8List? bytes;
@@ -132,16 +135,19 @@ class SiteIcon extends StatelessWidget {
     final initial = host.replaceFirst(RegExp(r'^www\.'), '');
     final bg =
         mark?.$2 ?? Colors.primaries[host.codeUnits.fold<int>(0, (a, b) => a + b) % Colors.primaries.length].shade700;
-    final fg = bg.computeLuminance() > .55 ? const Color(0xff142237) : Colors.white;
+    final fg = siteForeground(bg);
     return Container(
       width: 26,
       height: 26,
       alignment: Alignment.center,
       decoration: BoxDecoration(borderRadius: BorderRadius.circular(7), color: bg),
       child: mark == null
-          ? Text(
-              initial.isEmpty ? '?' : initial[0].toUpperCase(),
-              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: fg),
+          ? FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                initial.isEmpty ? '?' : initial[0].toUpperCase(),
+                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: fg),
+              ),
             )
           : Icon(mark.$1, size: 17, color: fg),
     );

@@ -9,6 +9,7 @@ import 'package:hiddify/features/proxy/active/active_proxy_notifier.dart';
 import 'package:hiddify/features/settings/data/config_option_repository.dart';
 import 'package:hiddify/features/system_tray/desktop_status_badge.dart';
 import 'package:hiddify/features/window/notifier/window_notifier.dart';
+import 'package:hiddify/features/windows_tools/quick_site.dart';
 import 'package:hiddify/gen/assets.gen.dart';
 import 'package:hiddify/singbox/model/singbox_config_enum.dart';
 import 'package:hiddify/utils/utils.dart';
@@ -46,6 +47,11 @@ class SystemTrayNotifier extends _$SystemTrayNotifier with TrayListener, AppLogg
     // Watch AsyncValues directly (not .future): after disconnect the proxy
     // provider used to error while still holding a previous delay, and awaiting
     // .future could leave the tray on the old green/error mark.
+    if (Platform.isWindows) {
+      ref.watch(quickSites);
+      ref.watch(shortcutReady);
+      ref.watch(smartSites);
+    }
     final connection = ref.watch(connectionNotifierProvider).valueOrNull ?? const ConnectionStatus.disconnected();
     // the ping alone, which the tooltip shows: the rest of the active proxy is not the tray's
     final urlTestDelay = connection is Connected
@@ -125,6 +131,13 @@ class SystemTrayNotifier extends _$SystemTrayNotifier with TrayListener, AppLogg
     items: [
       if (PlatformUtils.isLinux || PlatformUtils.isWindows) ...[
         MenuItem(key: 'dashboard', label: t.common.dashboard),
+        if (Platform.isWindows) ...[
+          MenuItem(
+            key: 'quick-site',
+            label: ref.read(shortcutReady) ? '${t.windowsSites.current} · Ctrl+Alt+V' : t.windowsSites.current,
+          ),
+          MenuItem.checkbox(key: 'smart-sites', label: t.windowsSites.suggest, checked: ref.read(smartSites)),
+        ],
         MenuItem.separator(),
       ],
       MenuItem(
@@ -210,6 +223,10 @@ class SystemTrayNotifier extends _$SystemTrayNotifier with TrayListener, AppLogg
     // }
     if (menuItem.key == 'dashboard') {
       await ref.read(windowNotifierProvider.notifier).show();
+    } else if (Platform.isWindows && menuItem.key == 'quick-site') {
+      await ref.read(quickSites).offer(0);
+    } else if (Platform.isWindows && menuItem.key == 'smart-sites') {
+      await ref.read(quickSites).toggleSmart();
     } else if (menuItem.key == 'connection') {
       await ref.read(connectionNotifierProvider.notifier).toggleConnection();
     } else if (menuItem.key == 'quit') {

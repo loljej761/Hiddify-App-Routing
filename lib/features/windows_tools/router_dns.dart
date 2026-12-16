@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'package:hiddify/singbox/model/singbox_config_option.dart';
 import 'package:path/path.dart' as p;
@@ -8,13 +9,47 @@ import 'package:path/path.dart' as p;
 class RouterDns {
   static const ruleName = 'Windows · Podkop';
   static const _query = r'''
+$ErrorActionPreference = 'Stop'
 $ids = @(Get-NetAdapter -Physical | Where-Object Status -eq 'Up' | Select-Object -ExpandProperty ifIndex)
-$route = Get-NetRoute -AddressFamily IPv4 -DestinationPrefix '0.0.0.0/0' | Where-Object { $ids -contains $_.InterfaceIndex } | Sort-Object { $_.RouteMetric + $_.InterfaceMetric } | Select-Object -First 1
-if ($route) {
-  $servers = (Get-DnsClientServerAddress -AddressFamily IPv4 -InterfaceIndex $route.InterfaceIndex).ServerAddresses
-  if ($servers -contains $route.NextHop) { Write-Output $route.NextHop }
-}
+$routes = @(foreach ($r in Get-NetRoute -AddressFamily IPv4 -DestinationPrefix '0.0.0.0/0') {
+  if ($ids -contains $r.InterfaceIndex) {
+    $servers = (Get-DnsClientServerAddress -AddressFamily IPv4 -InterfaceIndex $r.InterfaceIndex).ServerAddresses
+    [pscustomobject]@{physical=$true; metric=([int]$r.RouteMetric + [int]$r.InterfaceMetric); gateway=$r.NextHop; dns=@($servers)}
+  }
+})
+ConvertTo-Json -InputObject $routes -Compress
 ''';
+
+  static String? windowsGateway(String input) {
+    final Object? rows;
+    try {
+      rows = jsonDecode(input);
+    } on FormatException {
+      return null;
+    }
+    if (rows is! List) return null;
+    int? best;
+    String? gateway;
+    for (final row in rows) {
+      if (row is! Map) return null;
+      if (row['physical'] != true) continue;
+      final metric = row['metric'];
+      if (metric is! int || metric < 0) return null;
+      if (best != null && metric > best) continue;
+      final address = row['gateway'];
+      final dns = row['dns'];
+      final candidate = address is String && privateGateway(address) && dns is List && dns.contains(address)
+          ? address
+          : null;
+      if (best == metric) {
+        gateway = null;
+        continue;
+      }
+      best = metric;
+      gateway = candidate;
+    }
+    return gateway;
+  }
 
   static bool privateGateway(String value) {
     final address = InternetAddress.tryParse(value);
@@ -73,7 +108,7 @@ if ($route) {
         _query,
       ]).timeout(const Duration(seconds: 8));
       final value = (result.stdout as String).trim();
-      if (result.exitCode == 0 && privateGateway(value)) return value;
+      if (result.exitCode == 0) return windowsGateway(value);
     } on ProcessException {
       return null;
     } on TimeoutException {
@@ -96,7 +131,7 @@ if ($route) {
     final gateway = await lookup();
     if (gateway == null) {
       throw StateError(
-        'Podkop: не найден роутер с DNS на активном адаптере. Проверьте сеть или отключите режим Podkop в панели VPN.',
+        'Podkop: не удалось однозначно определить роутер с DNS на активном адаптере. Проверьте сеть или отключите режим Podkop в панели VPN.',
       );
     }
     return config.copyWith(directDnsAddress: 'udp://$gateway', enableFakeDns: false);

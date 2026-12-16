@@ -73,9 +73,15 @@ class AppTheme {
         elevation: 0,
         margin: const EdgeInsets.symmetric(vertical: 4),
         color: scheme.surfaceContainerLow,
-        shape: panelShape.copyWith(side: BorderSide(color: scheme.outlineVariant.withValues(alpha: .65))),
+        shape: PlatformUtils.isWindows
+            ? panelShape
+            : panelShape.copyWith(side: BorderSide(color: scheme.outlineVariant.withValues(alpha: .65))),
       ),
-      dialogTheme: DialogThemeData(backgroundColor: scheme.surfaceContainerHigh, shape: panelShape),
+      dialogTheme: DialogThemeData(
+        backgroundColor: scheme.surfaceContainerHigh,
+        shape: panelShape,
+        elevation: PlatformUtils.isWindows ? 0 : null,
+      ),
       dividerTheme: DividerThemeData(color: scheme.outlineVariant.withValues(alpha: .72), space: 24),
       listTileTheme: ListTileThemeData(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
@@ -97,7 +103,9 @@ class AppTheme {
         fillColor: scheme.surfaceContainerLow,
         border: border,
         enabledBorder: border,
-        focusedBorder: border.copyWith(borderSide: BorderSide(color: scheme.primary, width: 1.5)),
+        focusedBorder: border.copyWith(
+          borderSide: BorderSide(color: scheme.primary, width: PlatformUtils.isWindows ? 2 : 1.5),
+        ),
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),

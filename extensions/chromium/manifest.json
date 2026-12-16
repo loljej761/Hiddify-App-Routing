@@ -1,0 +1,29 @@
+{
+  "manifest_version": 3,
+  "name": "Вкладки для Hiddify App Routing",
+  "version": "1.1.0",
+  "description": "Связанные домены и ошибки загрузки обычных вкладок для Hiddify App Routing на Windows. Локальная привязка.",
+  "incognito": "not_allowed",
+  "permissions": [
+    "alarms",
+    "storage",
+    "tabs",
+    "webRequest",
+    "scripting",
+    "favicon"
+  ],
+  "host_permissions": [
+    "http://*/*",
+    "https://*/*"
+  ],
+  "background": {
+    "service_worker": "tabs.js"
+  },
+  "action": {
+    "default_title": "Настроить связь с Hiddify"
+  },
+  "options_ui": {
+    "page": "setup.html",
+    "open_in_tab": true
+  }
+}

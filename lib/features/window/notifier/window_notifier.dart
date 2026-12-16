@@ -18,6 +18,44 @@ part 'window_notifier.g.dart';
 final minimumWindowSize = Platform.isWindows ? const Size(368, 440) : const Size(368, 568);
 final defaultWindowSize = Platform.isWindows ? const Size(620, 504) : const Size(868, 668);
 
+Rect fitWindowsBounds(Rect saved, Iterable<Rect> screens) {
+  Rect? best;
+  var area = -1.0;
+  for (final screen in screens) {
+    if (!screen.isFinite || screen.isEmpty) continue;
+    if (screen.contains(saved.topLeft) && saved.right <= screen.right && saved.bottom <= screen.bottom) return saved;
+    final overlap = screen.intersect(saved);
+    final score = overlap.isEmpty ? 0.0 : overlap.width * overlap.height;
+    if (score > area) {
+      area = score;
+      best = screen;
+    }
+  }
+  if (best == null) return saved;
+  final width = saved.width.clamp(0.0, best.width);
+  final height = saved.height.clamp(0.0, best.height);
+  return Rect.fromLTWH(
+    saved.left.clamp(best.left, best.right - width),
+    saved.top.clamp(best.top, best.bottom - height),
+    width,
+    height,
+  );
+}
+
+Future<Rect> accessibleBounds(Rect saved) async {
+  if (!Platform.isWindows) return saved;
+  try {
+    final displays = await screenRetriever.getAllDisplays();
+    return fitWindowsBounds(saved, [
+      for (final display in displays)
+        if (display.visiblePosition != null && display.visibleSize != null)
+          display.visiblePosition! & display.visibleSize!,
+    ]);
+  } on PlatformException {
+    return saved;
+  }
+}
+
 @Riverpod(keepAlive: true)
 class WindowNotifier extends _$WindowNotifier with AppLogger {
   /// A silent start leaves the window hidden, so the saved maximized state waits for [show].
@@ -138,6 +176,11 @@ class WindowNotifier extends _$WindowNotifier with AppLogger {
     if (_maximizeOnShow) {
       _maximizeOnShow = false;
       await windowManager.maximize();
+    }
+    if (Platform.isWindows && !await windowManager.isMaximized() && !await windowManager.isMinimized()) {
+      final before = await windowManager.getBounds();
+      final after = await accessibleBounds(before);
+      if (after != before) await windowManager.setBounds(after);
     }
     if (focus) await windowManager.focus();
     if (Platform.isMacOS) {

@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8"><title>Вкладки · Hiddify App Routing</title>
+<style>
+body{background:#101723;color:#eef6ff;font:16px/1.5 system-ui;margin:0 auto;padding:6vh 5vw;max-width:640px}
+main{border:1px solid #324258;background:#1c273a;border-radius:22px;padding:24px}
+h1{font-size:26px;margin:6px 0 22px}small,strong,code{color:#92eadc}small{font-weight:bold;letter-spacing:1px}
+li{margin:12px 0}ol{padding-left:22px}button{font:inherit;border:0;background:#94f3dd;color:#102738;cursor:pointer;padding:9px 18px;font-weight:600;border-radius:20px;margin:5px 8px 0 0}
+#off{background:#35455a;color:white}p{color:#c3d1e4}output{display:block;color:#9bead6;padding:14px 0 0}
+</style>
+<small>HIDDIFY APP ROUTING · WINDOWS</small>
+<h1>Вкладки и связанные сайты</h1>
+<main>
+<ol>
+<li>В Hiddify откройте <b>Сайты → Ещё → Подключить браузер</b> и нажмите «Подготовить и открыть папку».</li>
+<li>В Проводнике поднимитесь из папки Extension с номером версии на один уровень. Выберите <code>pair.key</code> в папке Tabs.</li>
+<li>Дождитесь подключения и обновите нужную вкладку. Временное дополнение Firefox потребуется загрузить повторно после перезапуска.</li>
+</ol>
+<p>Передавать можно только подготовленную папку Extension с номером версии. Не передавайте ключ, папку Tabs или прежние папки со встроенным ключом.</p>
+<p>При подключении расширение передаёт приложению на этом ПК домены открытых вкладок, домены ресурсов, значки сайтов и отметки о сбоях запросов. Приватные окна исключены. Пути, параметры адресов и содержимое страниц не передаются. Ключ хранится локально в профиле браузера. Не отправляйте его другим людям.</p>
+<input type="file" id="file" hidden>
+<button id="choose">Выбрать pair.key и подключить</button><button id="off" hidden>Отключить и забыть ключ</button>
+<output id="message" aria-live="polite"></output><div id="error" role="alert"></div>
+</main>
+<p>Если папка закрылась, вставьте в адресную строку Проводника <code>%LOCALAPPDATA%\HiddifyRouting\Tabs</code>. Чтобы вернуться к настройке, нажмите значок расширения.</p>
+<script src="setup.js"></script></html>

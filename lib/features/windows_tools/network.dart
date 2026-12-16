@@ -1,7 +1,10 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
+import 'package:hiddify/features/windows_tools/server_mode.dart';
 import 'package:path/path.dart' as p;
+
+typedef TrafficRow = ({String name, String route, int bytes, int count});
 
 class DesktopTraffic {
   static final _random = Random.secure();
@@ -9,45 +12,85 @@ class DesktopTraffic {
   static String settings(Map<String, dynamic> options) =>
       jsonEncode({...options, if (Platform.isWindows && options['enable-clash-api'] == true) 'web-secret': _key});
 
-  static Map<String, int> totals(List<dynamic> rows) {
-    final result = <String, int>{};
+  static List<TrafficRow> snapshot(List<dynamic> rows) {
+    final groups = <(String, String), TrafficRow>{};
+    int bytes(Object? n) => n is int && n > 0 ? n : 0;
     for (final row in rows.whereType<Map>()) {
       final meta = row['metadata'];
-      if (meta is! Map) continue;
-      final path = meta['processPath']?.toString() ?? '';
+      final path = meta is Map ? meta['processPath']?.toString() ?? '' : '';
       final exe = p.windows.basename(path.replaceFirst(RegExp(r'\.exe \(.*\)$', caseSensitive: false), '.exe'));
       final name = exe.isEmpty ? 'Без имени' : exe;
-      result[name] = (result[name] ?? 0) + ((row['upload'] as int?) ?? 0) + ((row['download'] as int?) ?? 0);
+      final route = routeLabel(row['chains']);
+      final key = (name.toLowerCase(), route);
+      final old = groups[key];
+      groups[key] = (
+        name: old?.name ?? name,
+        route: route,
+        count: (old?.count ?? 0) + 1,
+        bytes: (old?.bytes ?? 0) + bytes(row['upload']) + bytes(row['download']),
+      );
+    }
+    return groups.values.toList()..sort((a, b) => b.bytes.compareTo(a.bytes));
+  }
+
+  static Map<String, int> totals(List<dynamic> rows) {
+    final result = <String, int>{};
+    for (final r in snapshot(rows)) {
+      result[r.name] = (result[r.name] ?? 0) + r.bytes;
     }
     return result;
   }
 
   static Future<Map<String, int>> read(int port) async => totals(await connections(port));
 
-  static String routeLabel(Object? chain) {
-    if (chain is! List || chain.isEmpty) return 'Не определён';
-    final tags = chain.whereType<String>().map((e) => e.toLowerCase().split(' §').first).toSet();
-    if (tags.isEmpty) return 'Не определён';
-    if (tags.any((s) => s == 'block' || s == 'reject')) return 'Блокировка';
-    if (tags.any((s) => s == 'direct' || s.startsWith('direct-'))) return 'Напрямую';
-    if (tags.contains('select') || tags.contains('lowest') || tags.contains('proxy')) return 'VPN';
-    return 'Другой маршрут';
+  // Only release stale browser sockets after the core confirms the new routes.
+  static Future<int> releaseDirectSockets(int port, bool Function(String, String) matches) async {
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 1);
+    final seen = <String>{};
+    var count = 0;
+    try {
+      final rows = await connections(port, session: client).timeout(const Duration(seconds: 3));
+      for (final row in rows.whereType<Map>()) {
+        final id = row['id'];
+        final meta = row['metadata'];
+        if (id is! String ||
+            !RegExp(r'^[a-zA-Z0-9_-]{1,80}$').hasMatch(id) ||
+            meta is! Map ||
+            routeKindForChain(row['chains']) != RouteKind.direct) {
+          continue;
+        }
+        final host = meta['host'];
+        final path = meta['processPath'];
+        if (host is! String ||
+            path is! String ||
+            !matches(p.windows.basename(path).toLowerCase(), host.toLowerCase()) ||
+            !seen.add(id)) {
+          continue;
+        }
+        final request = await client.deleteUrl(Uri.http('127.0.0.1:$port', '/connections/$id'));
+        request.followRedirects = false;
+        request.headers.set('Authorization', 'Bearer $_key');
+        final response = await request.close().timeout(const Duration(seconds: 1));
+        if (response.statusCode != 204 && response.statusCode != 200) break;
+        await response.drain<void>().timeout(const Duration(seconds: 1));
+        if (++count >= 64) break;
+      }
+    } on Exception {
+      // The local API may be disabled or temporarily unavailable during reload.
+    } finally {
+      client.close(force: true);
+    }
+    return count;
   }
+
+  static String routeLabel(Object? chain) => routeLabelForChain(chain);
 
   static Map<String, int> routes(List<dynamic> rows) {
-    final result = <String, int>{};
-    for (final row in rows.whereType<Map>()) {
-      final meta = row['metadata'];
-      if (meta is! Map) continue;
-      final name = totals([row]).keys.first;
-      final key = '$name · ${routeLabel(row["chains"])}';
-      result[key] = (result[key] ?? 0) + 1;
-    }
-    return result;
+    return {for (final r in snapshot(rows)) '${r.name} · ${r.route}': r.count};
   }
 
-  static Future<List<dynamic>> connections(int port) async {
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 2);
+  static Future<List<dynamic>> connections(int port, {HttpClient? session}) async {
+    final client = session ?? (HttpClient()..connectionTimeout = const Duration(seconds: 2));
     client.findProxy = (_) => 'DIRECT';
     try {
       final request = await client.getUrl(Uri.http('127.0.0.1:$port', '/connections'));
@@ -55,10 +98,15 @@ class DesktopTraffic {
       request.headers.set('Authorization', 'Bearer $_key');
       final reply = await request.close().timeout(const Duration(seconds: 3));
       if (reply.statusCode != 200) throw const HttpException('No local statistics');
-      final data = jsonDecode(await utf8.decoder.bind(reply).join().timeout(const Duration(seconds: 3))) as Map;
+      final bytes = <int>[];
+      await for (final chunk in reply.timeout(const Duration(seconds: 3))) {
+        if (bytes.length + chunk.length > 2 * 1024 * 1024) throw const FormatException('Snapshot too large');
+        bytes.addAll(chunk);
+      }
+      final data = jsonDecode(utf8.decode(bytes)) as Map;
       return (data['connections'] as List?) ?? const [];
     } finally {
-      client.close(force: true);
+      if (session == null) client.close(force: true);
     }
   }
 }

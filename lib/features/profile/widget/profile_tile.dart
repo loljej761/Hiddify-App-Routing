@@ -270,9 +270,16 @@ class ProfileActionButton extends HookConsumerWidget {
       if (isUpdating) {
         return Semantics(
           key: const ValueKey('updating'),
-          label: t.pages.profiles.update,
+          label: PlatformUtils.isWindows && t.$meta.locale.languageCode == 'ru'
+              ? 'Обновить подписку'
+              : t.pages.profiles.update,
           liveRegion: true,
-          child: Tooltip(message: t.pages.profiles.update, child: const _UpdatingIndicator()),
+          child: Tooltip(
+            message: PlatformUtils.isWindows && t.$meta.locale.languageCode == 'ru'
+                ? 'Обновить подписку'
+                : t.pages.profiles.update,
+            child: const _UpdatingIndicator(),
+          ),
         );
       }
 
@@ -294,7 +301,9 @@ class ProfileActionButton extends HookConsumerWidget {
           key: const ValueKey('update'),
           button: true,
           child: Tooltip(
-            message: t.pages.profiles.update,
+            message: PlatformUtils.isWindows && t.$meta.locale.languageCode == 'ru'
+                ? 'Обновить подписку'
+                : t.pages.profiles.update,
             child: InkWell(
               borderRadius: ProfileTileConst.startBorderRadius(Directionality.of(context), squareBottom: squareBottom),
               onTap: () => ref
@@ -372,7 +381,7 @@ class ProfileActionsMenu extends HookConsumerWidget {
       ),
       if (profile case RemoteProfileEntity())
         AdaptiveMenuItem(
-          title: t.common.update,
+          title: PlatformUtils.isWindows && t.$meta.locale.languageCode == 'ru' ? 'Обновить подписку' : t.common.update,
           leadingIcon: const Icon(Icons.sync_rounded),
           onTap: () {
             if (ref.read(updateProfileNotifierProvider(profile.id)).isLoading) {

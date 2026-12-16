@@ -8,6 +8,7 @@ import 'package:hiddify/core/router/go_router/go_router_notifier.dart';
 import 'package:hiddify/core/widget/ambient_motion.dart';
 import 'package:hiddify/features/window/notifier/window_notifier.dart';
 import 'package:hiddify/features/windows_tools/control.dart';
+import 'package:hiddify/features/windows_tools/editor_close.dart';
 import 'package:hiddify/utils/custom_loggers.dart';
 import 'package:hiddify/utils/platform_utils.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -53,6 +54,8 @@ class _WindowWrapperState extends ConsumerState<WindowWrapper> with WindowListen
 
   @override
   Future<void> onWindowClose() async {
+    if (PlatformUtils.isWindows && await EditorClose.intercept()) return;
+    if (!mounted) return;
     if (rootNavKey.currentContext == null) {
       await ref.read(windowNotifierProvider.notifier).hide();
       return;

@@ -17,6 +17,7 @@ import 'package:hiddify/features/profile/data/profile_data_providers.dart';
 import 'package:hiddify/features/profile/data/profile_path_resolver.dart';
 import 'package:hiddify/features/profile/model/profile_entity.dart';
 import 'package:hiddify/features/settings/data/config_option_repository.dart';
+import 'package:hiddify/features/windows_tools/route_application.dart';
 import 'package:hiddify/hiddifycore/core_interface/admin_permission_refused.dart';
 import 'package:hiddify/hiddifycore/core_interface/core_interface_desktop_tun.dart';
 import 'package:hiddify/hiddifycore/core_interface/core_interface_macos.dart';
@@ -31,6 +32,7 @@ import 'package:meta/meta.dart';
 
 abstract interface class ConnectionRepository {
   SingboxConfigOption? get configOptionsSnapshot;
+  Future<bool> updateWindowsRoutes(ProfileEntity profile, RouteMap desired);
 
   TaskEither<ConnectionFailure, Unit> setup();
   Stream<ConnectionStatus> watchConnectionStatus();
@@ -97,6 +99,22 @@ class ConnectionRepositoryImpl with ExceptionHandler, InfraLogger implements Con
     );
   }
 
+  TaskEither<ConnectionFailure, Unit> _trackWindows(TaskEither<ConnectionFailure, Unit> operation) {
+    if (!Platform.isWindows) return operation;
+    return TaskEither(() async {
+      final tracker = ref.read(routeApplication.notifier);
+      final token = tracker.begin();
+      RouteMap? accepted;
+      try {
+        final result = await operation.run();
+        if (result.isRight()) accepted = _configOptionsSnapshot?.routeRule;
+        return result;
+      } finally {
+        tracker.finish(token, accepted);
+      }
+    });
+  }
+
   /// Set while a connect runs: the VPN choice dialog was shown, and then the administrator prompt
   /// was refused or the user stopped waiting for it.
   var _vpnChoiceShown = false;
@@ -106,16 +124,18 @@ class ConnectionRepositoryImpl with ExceptionHandler, InfraLogger implements Con
   /// administrator prompt (or stopped waiting for it), the choice is offered again instead of an
   /// error, so they can try again or switch to system proxy mode.
   @override
-  TaskEither<ConnectionFailure, Unit> connect(ProfileEntity activeProfile, bool disableMemoryLimit) => setup().flatMap(
-    (_) => TaskEither(() async {
-      while (true) {
-        _vpnChoiceShown = false;
-        _adminRefused = false;
-        final result = await _connectOnce(activeProfile, disableMemoryLimit).run();
-        if (result.isRight() || !_vpnChoiceShown || !_adminRefused) return result;
-        loggy.info("administrator permission was not given, offering the choice again");
-      }
-    }),
+  TaskEither<ConnectionFailure, Unit> connect(ProfileEntity activeProfile, bool disableMemoryLimit) => _trackWindows(
+    setup().flatMap(
+      (_) => TaskEither(() async {
+        while (true) {
+          _vpnChoiceShown = false;
+          _adminRefused = false;
+          final result = await _connectOnce(activeProfile, disableMemoryLimit).run();
+          if (result.isRight() || !_vpnChoiceShown || !_adminRefused) return result;
+          loggy.info("administrator permission was not given, offering the choice again");
+        }
+      }),
+    ),
   );
 
   TaskEither<ConnectionFailure, Unit> _connectOnce(ProfileEntity activeProfile, bool disableMemoryLimit) =>
@@ -330,6 +350,47 @@ class ConnectionRepositoryImpl with ExceptionHandler, InfraLogger implements Con
               before.tunImplementation != after.tunImplementation ||
               before.macRouterDns != after.macRouterDns));
 
+  // The rules editor must never stop the tunnel, even if a live reload is rejected.
+  @override
+  Future<bool> updateWindowsRoutes(ProfileEntity profile, RouteMap desired) async {
+    final before = _configOptionsSnapshot;
+    if (!Platform.isWindows ||
+        before == null ||
+        !before.enableTun ||
+        ref.read(WindowsAppRouting.preferences).needsSelection) {
+      return false;
+    }
+    final options = configOptionRepository.fullOptionsOverrided(profile.profileOverride()).toNullable();
+    if (options == null || !options.enableTun || deferRouteChange(options.routeRule, desired)) return false;
+    final after = before.copyWith(routeRule: options.routeRule);
+    final tracker = ref.read(routeApplication.notifier);
+    final token = tracker.begin();
+    var accepted = false;
+    try {
+      final result = await singbox.changeOptions(after).run();
+      if (result.isLeft() || tracker.generation != token) return false;
+      final path = profilePathResolver.file(profile.id).path;
+      final response = await singbox
+          .reload(path, profile.name, ref.read(Preferences.disableMemoryLimit), allowRestart: false)
+          .run();
+      if (response.isLeft() || tracker.generation != token) return false;
+      _configOptionsSnapshot = after;
+      accepted = true;
+      return true;
+    } catch (_) {
+      return false;
+    } finally {
+      if (!accepted && tracker.generation == token && identical(_configOptionsSnapshot, before)) {
+        try {
+          await singbox.changeOptions(before).run();
+        } catch (_) {
+          loggy.warning('Could not restore the previous settings snapshot');
+        }
+      }
+      tracker.finish(token, accepted ? after.routeRule : null);
+    }
+  }
+
   /// Windows and Linux: the core runs in this process for proxy modes and in admin_bgservice for
   /// VPN, so a new service mode moves it. A hot reload would only change the core already running
   /// (proxy → VPN removed the system proxy and started no TUN), so the connection is stopped and
@@ -337,31 +398,33 @@ class ConnectionRepositoryImpl with ExceptionHandler, InfraLogger implements Con
   @override
   TaskEither<ConnectionFailure, Unit> reconnect(ProfileEntity activeProfile, bool disableMemoryLimit) {
     final before = _configOptionsSnapshot;
-    return applyConfigOption(activeProfile).flatMap((_) {
-      final after = _configOptionsSnapshot;
-      if ((singbox.core is CoreInterfaceDesktopTun || singbox.core is CoreInterfaceMacOS) &&
-          before != null &&
-          after != null &&
-          _serviceMode(before) != _serviceMode(after)) {
-        loggy.info("service mode changed from ${_serviceMode(before)} to ${_serviceMode(after)}, reconnecting");
-        return disconnect().flatMap((_) => connect(activeProfile, disableMemoryLimit));
-      }
-      final path = profilePathResolver.file(activeProfile.id).path;
-      // A VPN hot reload keeps established flows on their previous outbound.
-      // Route changes in Favorites need those flows to reconnect through the new rules.
-      final appRouteChanged =
-          (Platform.isWindows || Platform.isMacOS) &&
-          before != null &&
-          after != null &&
-          (after.enableTun || (Platform.isMacOS && after.setSystemProxy)) &&
-          WindowsAppRouting.routeChanged(before.routeRule, after.routeRule);
-      final macRestart =
-          singbox.core is CoreInterfaceMacOS && before != null && after != null && macRequiresRestart(before, after);
-      return (appRouteChanged || macRestart
-              ? singbox.restart(path, activeProfile.name, disableMemoryLimit)
-              : singbox.reload(path, activeProfile.name, disableMemoryLimit))
-          .mapLeft(UnexpectedConnectionFailure.new);
-    });
+    return _trackWindows(
+      applyConfigOption(activeProfile).flatMap((_) {
+        final after = _configOptionsSnapshot;
+        if ((singbox.core is CoreInterfaceDesktopTun || singbox.core is CoreInterfaceMacOS) &&
+            before != null &&
+            after != null &&
+            _serviceMode(before) != _serviceMode(after)) {
+          loggy.info("service mode changed from ${_serviceMode(before)} to ${_serviceMode(after)}, reconnecting");
+          return disconnect().flatMap((_) => connect(activeProfile, disableMemoryLimit));
+        }
+        final path = profilePathResolver.file(activeProfile.id).path;
+        // A VPN hot reload keeps established flows on their previous outbound.
+        // Route changes in Favorites need those flows to reconnect through the new rules.
+        final appRouteChanged =
+            (Platform.isWindows || Platform.isMacOS) &&
+            before != null &&
+            after != null &&
+            (after.enableTun || (Platform.isMacOS && after.setSystemProxy)) &&
+            WindowsAppRouting.routeChanged(before.routeRule, after.routeRule);
+        final macRestart =
+            singbox.core is CoreInterfaceMacOS && before != null && after != null && macRequiresRestart(before, after);
+        return (appRouteChanged || macRestart
+                ? singbox.restart(path, activeProfile.name, disableMemoryLimit)
+                : singbox.reload(path, activeProfile.name, disableMemoryLimit))
+            .mapLeft(UnexpectedConnectionFailure.new);
+      }),
+    );
   }
 
   @visibleForTesting

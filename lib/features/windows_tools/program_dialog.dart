@@ -3,30 +3,22 @@ import 'package:flutter/material.dart';
 import 'package:hiddify/features/app_based_routing/model/windows_app_routing.dart';
 import 'package:hiddify/features/app_based_routing/overview/windows_app_picker.dart';
 import 'package:hiddify/features/settings/data/config_option_repository.dart';
+import 'package:hiddify/features/windows_tools/route_conflict.dart';
 import 'package:hiddify/singbox/model/singbox_config_enum.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
-WindowsAppRouting withProgramPins(WindowsAppRouting config, List<String> pins) => WindowsAppRouting(
-  mode: config.mode,
-  selected: config.selected,
-  pinned: WindowsAppRouting.uniqueApps(pins),
-  targets: config.targets,
-  savedSites: config.savedSites,
-  directSites: config.directSites,
-);
+WindowsAppRouting withProgramPins(WindowsAppRouting config, List<String> pins) => config.withPins(pins);
 WindowsAppRouting programChoice(WindowsAppRouting current, List<String> names) {
   if (names.isNotEmpty) return current.useApps(names);
-  if (!current.isSelective) return current;
-  return WindowsAppRouting(
-    mode: current.combined ? WindowsAppRoutingMode.sites : WindowsAppRoutingMode.standard,
-    pinned: WindowsAppRouting.uniqueApps([...current.pinned, ...current.selected]),
-    targets: current.combined ? current.sites : const [],
-    savedSites: current.sites,
-    directSites: current.directSites,
-  );
+  return current.clearApps();
 }
 
-Future<bool> showProgramDialog(BuildContext context, WidgetRef ref) async {
+Future<bool> showProgramDialog(
+  BuildContext context,
+  WidgetRef ref, {
+  List<String>? draft,
+  List<String>? draftPins,
+}) async {
   final current = ref.read(WindowsAppRouting.preferences);
   final proxy = ref.read(ConfigOptions.serviceMode) != ServiceMode.tun;
   final ru = Localizations.localeOf(context).languageCode == 'ru';
@@ -34,18 +26,18 @@ Future<bool> showProgramDialog(BuildContext context, WidgetRef ref) async {
     context: context,
     builder: (_) => WindowsAppPicker(
       quick: true,
-      initialPins: current.pinned,
+      initialPins: draftPins ?? current.pinned,
       allowEmpty: current.isSelective,
       emptyHint: !current.isSelective
           ? null
           : current.combined
           ? (ru ? 'Через VPN останутся только выбранные сайты.' : 'Only selected sites will use VPN.')
-          : (ru
-                ? 'Без выбора программ весь трафик пойдёт через VPN.'
-                : 'Without an app selection all traffic will use VPN.'),
+          : (ru ? 'После очистки будут действовать правила профиля.' : 'Clearing apps restores profile rules.'),
       selectionTitle: ru ? 'Программы через VPN' : 'Apps using VPN',
       hint: proxy
-          ? (ru ? 'При сохранении включится режим VPN (TUN).' : 'Saving switches to VPN (TUN) mode.')
+          ? (ru
+                ? 'Список сохранится для VPN (TUN). Прокси останется включённым в настройках.'
+                : 'Saved for VPN (TUN). The proxy setting will stay unchanged.')
           : current.excluding
           ? (ru ? 'При сохранении выбор заменит исключения.' : 'Saving replaces exceptions.')
           : current.bySite
@@ -54,7 +46,7 @@ Future<bool> showProgramDialog(BuildContext context, WidgetRef ref) async {
                 ? 'Отметьте программы или выберите файл .exe. Остальной трафик пойдёт напрямую.'
                 : 'Select running apps or browse for an .exe file. Other traffic goes directly.'),
       favorites: current.favorites(ref.read(WindowsAppRouting.startupApps)),
-      initialApps: current.isSelective ? current.selected : const [],
+      initialApps: draft ?? (current.isSelective ? current.selected : const []),
     ),
   );
   if (result == null || !context.mounted) return false;
@@ -65,8 +57,20 @@ Future<bool> showProgramDialog(BuildContext context, WidgetRef ref) async {
   }
 
   if (ref.read(WindowsAppRouting.preferences) != current) {
-    warn();
-    return false;
+    final choice = await reviewConflict(context, result.apps);
+    if (!context.mounted || choice == null) return false;
+    if (choice == DraftChoice.reload) return showProgramDialog(context, ref);
+    final latest = ref.read(WindowsAppRouting.preferences);
+    return showProgramDialog(
+      context,
+      ref,
+      draft: replayChanges(
+        current.isSelective ? current.selected : [],
+        result.apps,
+        latest.isSelective ? latest.selected : [],
+      ),
+      draftPins: replayChanges(current.pinned, result.pins, latest.pinned),
+    );
   }
   final pinsOnly =
       listEquals(result.apps, current.isSelective ? current.selected : const <String>[]) &&
@@ -78,13 +82,5 @@ Future<bool> showProgramDialog(BuildContext context, WidgetRef ref) async {
     warn();
     return false;
   }
-  if (!pinsOnly && proxy && result.apps.isNotEmpty) {
-    await ref.read(ConfigOptions.serviceMode.notifier).update(ServiceMode.tun);
-    if (!context.mounted) return false;
-    if (ref.read(ConfigOptions.serviceMode) != ServiceMode.tun) {
-      warn();
-      return false;
-    }
-  }
-  return result.apps.isNotEmpty;
+  return !pinsOnly && result.apps.isNotEmpty;
 }

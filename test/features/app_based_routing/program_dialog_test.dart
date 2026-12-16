@@ -14,7 +14,7 @@ void main() {
     final again = programChoice(both, []);
     expect(again.mode, sites.mode);
     expect(again.sites, sites.sites);
-    expect(again.pinned, contains('Chat.exe'));
+    expect(again.pinned, sites.pinned);
     expect(again.selected, isEmpty);
   });
   test('saving pins never changes route or drops sites', () {
@@ -55,7 +55,7 @@ void main() {
     );
     await tester.tap(find.text('Open'));
     await tester.pumpAndSettle();
-    expect(tester.getTopLeft(find.text('Mail')).dy, lessThan(tester.getTopLeft(find.text('Chat')).dy));
+    expect(tester.getTopLeft(find.text('Mail')).dy, lessThan(tester.getTopLeft(find.text('CHAT')).dy));
     await tester.tap(find.byTooltip('Pin Game.exe'));
     await tester.pumpAndSettle();
     expect(find.byIcon(Icons.drag_indicator_rounded), findsNWidgets(3));
@@ -71,6 +71,12 @@ void main() {
     await tester.pumpAndSettle();
     expect(result!.apps, isEmpty);
     expect(result!.pins, ['Game.exe', 'Chat.exe']);
+    final active=const WindowsAppRouting(pinned:['Mail.exe','Chat.exe']).useApps(['Mail.exe']);
+    final saved=withProgramPins(active,result!.pins);
+    final restored=WindowsAppRouting.decode(saved.encode());
+    expect(restored.pinned,['Game.exe','Chat.exe']);
+    expect(restored.effectiveRules([]),active.effectiveRules([]));
+    expect(restored.encode(includePins:false),active.encode(includePins:false));
   });
   test('icons match complete domain labels', () {
     expect(siteMark('youtube.com'), isNotNull);

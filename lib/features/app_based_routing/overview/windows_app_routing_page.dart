@@ -13,7 +13,8 @@ import 'package:hiddify/singbox/model/singbox_config_enum.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 class WindowsAppRoutingPage extends ConsumerStatefulWidget {
-  const WindowsAppRoutingPage({super.key});
+  const WindowsAppRoutingPage({super.key, this.showSets = false});
+  final bool showSets;
   @override
   ConsumerState<WindowsAppRoutingPage> createState() => _WindowsAppRoutingPageState();
 }
@@ -105,7 +106,7 @@ class _WindowsAppRoutingPageState extends ConsumerState<WindowsAppRoutingPage> {
   Future<void> addApps() async {
     final result = await showDialog<WindowsAppSelection>(
       context: context,
-      builder: (_) => WindowsAppPicker(favorites: current.favorites(ref.read(WindowsAppRouting.startupApps))),
+      builder: (_) => WindowsAppPicker(favorites: current.pinned),
     );
     if (!mounted || result == null) return;
     search.clear();
@@ -135,6 +136,22 @@ class _WindowsAppRoutingPageState extends ConsumerState<WindowsAppRoutingPage> {
       ),
     );
     if (!mounted || result == null) return;
+    if (name != null) {
+      final count = result.apps.length;
+      final ok = await confirm(
+        tr('Заменить набор «$name»?', 'Replace “$name”?'),
+        tr(
+          'Программы · $count. Сайты и текущий маршрут не изменятся.',
+          'Apps · $count. Sites and the current route stay unchanged.',
+        ),
+        tr('Заменить', 'Replace'),
+      );
+      if (!mounted || !ok) return;
+    }
+    if (ref.read(WindowsAppRouting.savedSets) != sets) {
+      saveFailed();
+      return;
+    }
     await saveSets(
       {...sets}
         ..remove(name)
@@ -175,10 +192,7 @@ class _WindowsAppRoutingPageState extends ConsumerState<WindowsAppRoutingPage> {
       case _SetAction.remove:
         final remove = await confirm(
           tr('Удалить набор «$name»?', 'Delete “$name”?'),
-          tr(
-            'Избранное и текущее подключение сохранятся.',
-            'Favorites and the current connection will stay as they are.',
-          ),
+          tr('Закрепления и текущее подключение сохранятся.', 'Pins and the current connection will stay as they are.'),
           tr('Удалить', 'Delete'),
         );
         if (mounted && remove) await saveSets({...sets}..remove(name));
@@ -189,26 +203,12 @@ class _WindowsAppRoutingPageState extends ConsumerState<WindowsAppRoutingPage> {
     final apply = await confirm(
       tr('Вернуть обычные правила?', 'Restore standard rules?'),
       tr(
-        'VPN снова будет использовать правила Hiddify. Они могут направлять через VPN и другие приложения. Избранное и наборы сохранятся.',
-        'Hiddify routing rules may send other apps through the VPN too. Favorites and saved sets will be kept.',
+        'VPN снова будет использовать правила Hiddify. Они могут направлять через VPN и другие приложения. Закрепления и наборы сохранятся.',
+        'Hiddify routing rules may send other apps through the VPN too. Pins and saved sets will be kept.',
       ),
       tr('Применить', 'Apply'),
     );
     if (mounted && apply) await save(current.withMode(WindowsAppRoutingMode.standard));
-  }
-
-  Future<void> removeApp(String name) async {
-    final login = ref.read(WindowsAppRouting.startupApps);
-    final key = name.toLowerCase();
-    if (login.any((app) => app.toLowerCase() == key)) {
-      if (!await updateLoginApps(login.where((app) => app.toLowerCase() != key).toList())) return;
-    }
-    if (!mounted) return;
-    final config = current;
-    await save(
-      (config.isPinned(name) ? config.pin(name) : config).select(name, false),
-      stopWhenEmpty: config.isSelected(name),
-    );
   }
 
   @override
@@ -233,7 +233,7 @@ class _WindowsAppRoutingPageState extends ConsumerState<WindowsAppRoutingPage> {
 
     final count = config.selected.length;
     final statusTitle = switch (status) {
-      _ when !hasProfile => tr('Добавьте профиль Hiddify', 'Add a Hiddify profile'),
+      _ when !hasProfile => tr('Добавьте профиль подключения', 'Add a connection profile'),
       _ when connection.hasError => tr('Ошибка подключения', 'Connection failed'),
       Connected() when tun => tr('VPN подключён', 'VPN connected'),
       Connected() => tr('Прокси подключён', 'Proxy connected'),
@@ -245,7 +245,10 @@ class _WindowsAppRoutingPageState extends ConsumerState<WindowsAppRoutingPage> {
       _ => tr('VPN отключён', 'VPN off'),
     };
     final scope = !tun
-        ? tr('Выбор приложения переключит Hiddify в режим VPN.', 'Choosing an app switches Hiddify to VPN mode.')
+        ? tr(
+            'Переключатель программы включит режим VPN. Закрепление не меняет маршрут.',
+            'The app switch enables VPN mode. Pinning does not change routing.',
+          )
         : config.bySite
         ? tr(
             'Сайтов через VPN · ${config.sites.length}. Можно добавить программы.',
@@ -279,7 +282,7 @@ class _WindowsAppRoutingPageState extends ConsumerState<WindowsAppRoutingPage> {
           );
 
     return Scaffold(
-      appBar: AppBar(title: Text(tr('Избранное', 'Favorites'))),
+      appBar: AppBar(title: Text(tr('Программы и наборы', 'Apps and sets'))),
       body: Align(
         alignment: Alignment.topCenter,
         child: ConstrainedBox(
@@ -288,7 +291,7 @@ class _WindowsAppRoutingPageState extends ConsumerState<WindowsAppRoutingPage> {
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
             children: [
               Card(
-                color: const Color(0xff14253f),
+                color: theme.colorScheme.surfaceContainerHigh,
                 child: Padding(
                   padding: const EdgeInsets.all(16),
                   child: Column(
@@ -298,7 +301,7 @@ class _WindowsAppRoutingPageState extends ConsumerState<WindowsAppRoutingPage> {
                         children: [
                           Icon(
                             status is Connected && tun ? Icons.shield_rounded : Icons.shield_outlined,
-                            color: Colors.white,
+                            color: theme.colorScheme.onSurface,
                           ),
                           const SizedBox(width: 10),
                           Expanded(
@@ -306,14 +309,17 @@ class _WindowsAppRoutingPageState extends ConsumerState<WindowsAppRoutingPage> {
                               statusTitle,
                               style: theme.textTheme.titleMedium?.copyWith(
                                 fontWeight: FontWeight.w700,
-                                color: Colors.white,
+                                color: theme.colorScheme.onSurface,
                               ),
                             ),
                           ),
                         ],
                       ),
                       const SizedBox(height: 6),
-                      Text(scope, style: theme.textTheme.bodyMedium?.copyWith(color: const Color(0xffcedbf0))),
+                      Text(
+                        scope,
+                        style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                      ),
                       if (config.custom) ...[
                         const SizedBox(height: 8),
                         Wrap(
@@ -322,12 +328,6 @@ class _WindowsAppRoutingPageState extends ConsumerState<WindowsAppRoutingPage> {
                           children: [
                             if (active)
                               FilledButton.icon(
-                                style: FilledButton.styleFrom(
-                                  backgroundColor: const Color(0xffa4f5dc),
-                                  foregroundColor: const Color(0xff12233d),
-                                  disabledForegroundColor: Colors.white60,
-                                  disabledBackgroundColor: Colors.white12,
-                                ),
                                 icon: const Icon(Icons.power_settings_new_rounded),
                                 onPressed: busy
                                     ? null
@@ -336,18 +336,12 @@ class _WindowsAppRoutingPageState extends ConsumerState<WindowsAppRoutingPage> {
                               )
                             else if (config.isSelective && count > 0)
                               FilledButton.icon(
-                                style: FilledButton.styleFrom(
-                                  backgroundColor: const Color(0xffa4f5dc),
-                                  foregroundColor: const Color(0xff12233d),
-                                  disabledForegroundColor: Colors.white60,
-                                  disabledBackgroundColor: Colors.white12,
-                                ),
                                 icon: const Icon(Icons.play_arrow_rounded),
                                 onPressed: canConnect ? () => save(config, connect: true) : null,
                                 label: Text(tr('Включить выбранные · $count', 'Connect selected · $count')),
                               ),
                             TextButton(
-                              style: TextButton.styleFrom(foregroundColor: Colors.white),
+                              style: TextButton.styleFrom(foregroundColor: theme.colorScheme.primary),
                               onPressed: busy ? null : restoreStandard,
                               child: Text(tr('Обычные правила', 'Standard rules')),
                             ),
@@ -362,6 +356,7 @@ class _WindowsAppRoutingPageState extends ConsumerState<WindowsAppRoutingPage> {
               Card(
                 child: ExpansionTile(
                   key: const PageStorageKey('app-options'),
+                  initiallyExpanded: widget.showSets,
                   shape: const Border(),
                   title: Text(tr('Наборы и автозапуск', 'App sets and startup')),
                   leading: const Icon(Icons.folder_outlined),
@@ -371,16 +366,44 @@ class _WindowsAppRoutingPageState extends ConsumerState<WindowsAppRoutingPage> {
                       child: SwitchListTile(
                         contentPadding: const EdgeInsets.symmetric(horizontal: 14),
                         title: Text(tr('Запускать Hiddify с Windows', 'Start Hiddify with Windows')),
-                        subtitle: Text(loginHint),
+                        subtitle: Text(
+                          tr('Открывать приложение при входе в Windows', 'Open the app at Windows sign-in'),
+                        ),
                         value: loginEnabled ?? false,
                         onChanged: busy || loginEnabled == null ? null : setLogin,
                       ),
+                    ),
+                    ListTile(
+                      leading: const Icon(Icons.schedule_outlined),
+                      title: Text(tr('VPN при входе в Windows', 'VPN at sign-in')),
+                      subtitle: Text(loginHint),
+                      trailing: loginApps.isEmpty
+                          ? null
+                          : IconButton(
+                              tooltip: tr('Отключить VPN при входе', 'Disable sign-in list'),
+                              icon: const Icon(Icons.clear),
+                              onPressed: busy
+                                  ? null
+                                  : () async {
+                                      final ok = await confirm(
+                                        tr('Очистить список входа?', 'Clear sign-in list?'),
+                                        tr(
+                                          'Автозапуск Hiddify и реакция на запуск программ сохранятся.',
+                                          'Hiddify startup and app triggers stay unchanged.',
+                                        ),
+                                        tr('Очистить', 'Clear'),
+                                      );
+                                      if (mounted && ok && ref.read(WindowsAppRouting.startupApps) == loginApps) {
+                                        await updateLoginApps([]);
+                                      }
+                                    },
+                            ),
                     ),
                     if (favorites.isNotEmpty || sets.isNotEmpty) ...[
                       const SizedBox(height: 10),
                       Row(
                         children: [
-                          Expanded(child: Text(tr('Наборы', 'App sets'), style: theme.textTheme.titleMedium)),
+                          Expanded(child: Text(tr('Только программы', 'App sets'), style: theme.textTheme.titleMedium)),
                           TextButton.icon(
                             icon: const Icon(Icons.add_rounded, size: 18),
                             onPressed: busy || favorites.isEmpty ? null : () => editSet(),
@@ -399,7 +422,7 @@ class _WindowsAppRoutingPageState extends ConsumerState<WindowsAppRoutingPage> {
                 children: [
                   Expanded(
                     child: Text(
-                      tr('Приложения · ${favorites.length}', 'Apps · ${favorites.length}'),
+                      tr('Закреплено · ${config.pinned.length}', 'Pinned · ${config.pinned.length}'),
                       style: theme.textTheme.titleMedium,
                     ),
                   ),
@@ -427,7 +450,7 @@ class _WindowsAppRoutingPageState extends ConsumerState<WindowsAppRoutingPage> {
                   decoration: InputDecoration(
                     prefixIcon: const Icon(Icons.search_rounded),
                     isDense: true,
-                    hintText: tr('Поиск в избранном', 'Search favorites'),
+                    hintText: tr('Поиск программ', 'Search apps'),
                     suffixIcon: search.text.isEmpty
                         ? null
                         : IconButton(
@@ -468,42 +491,66 @@ class _WindowsAppRoutingPageState extends ConsumerState<WindowsAppRoutingPage> {
   }) {
     final applied = active && current.selected.length == apps.length && apps.every(current.selected.contains);
     final detail = apps.join(', ');
-    return Card(
-      child: ListTile(
-        contentPadding: const EdgeInsetsDirectional.only(start: 14, end: 4),
-        title: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
-        subtitle: Tooltip(
-          message: detail,
-          child: Text(detail, maxLines: 1, overflow: TextOverflow.ellipsis),
-        ),
-        trailing: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (applied)
-              Tooltip(
-                message: tr('Набор выбран', 'Set selected'),
-                child: Icon(Icons.check_circle_rounded, color: Theme.of(context).colorScheme.primary),
-              )
-            else
-              Tooltip(
-                message: tr('Включить набор и сохранить активные сайты', 'Apply set and keep active sites'),
-                child: FilledButton.tonal(
-                  onPressed: canConnect ? () => save(current.useApps(apps), connect: true) : null,
-                  child: Text(tr('Включить', 'Connect')),
-                ),
-              ),
-            PopupMenuButton<_SetAction>(
-              enabled: !busy,
-              tooltip: tr('Действия с набором', 'Set options'),
-              onSelected: (action) => unawaited(setAction(name, action)),
-              itemBuilder: (_) => [
-                PopupMenuItem(value: _SetAction.edit, child: Text(tr('Изменить', 'Edit'))),
-                PopupMenuItem(value: _SetAction.startup, child: Text(tr('Использовать при входе', 'Use at sign-in'))),
-                PopupMenuItem(value: _SetAction.remove, child: Text(tr('Удалить', 'Delete'))),
-              ],
+    final domains = current.useApps(apps).activeVpnSites.length;
+    final count = apps.length;
+    final mode = domains == 0 ? tr('Только программы', 'Apps only') : tr('Программы и сайты', 'Apps and sites');
+    final actions = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (applied)
+          Tooltip(
+            message: tr('Набор выбран', 'Set selected'),
+            child: Icon(Icons.check_circle_rounded, color: Theme.of(context).colorScheme.primary),
+          )
+        else
+          Tooltip(
+            message: tr('Включить набор и сохранить активные сайты', 'Apply set and keep active sites'),
+            child: FilledButton.tonal(
+              onPressed: canConnect ? () => save(current.useApps(apps), connect: true) : null,
+              child: Text(tr('Включить', 'Connect')),
             ),
+          ),
+        PopupMenuButton<_SetAction>(
+          enabled: !busy,
+          tooltip: tr('Действия с набором', 'Set options'),
+          onSelected: (action) => unawaited(setAction(name, action)),
+          itemBuilder: (_) => [
+            PopupMenuItem(value: _SetAction.edit, child: Text(tr('Изменить', 'Edit'))),
+            PopupMenuItem(value: _SetAction.startup, child: Text(tr('Использовать при входе', 'Use at sign-in'))),
+            PopupMenuItem(value: _SetAction.remove, child: Text(tr('Удалить', 'Delete'))),
           ],
         ),
+      ],
+    );
+    final title = Text(name, maxLines: 1, overflow: TextOverflow.ellipsis);
+    final counts = Text(tr('$mode · программ $count · сайтов $domains', '$mode · Apps $count · Sites $domains'));
+    return Card(
+      child: LayoutBuilder(
+        builder: (context, box) {
+          if (box.maxWidth < 440 || MediaQuery.textScalerOf(context).scale(14) > 18) {
+            return Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  title,
+                  counts,
+                  Tooltip(
+                    message: detail,
+                    child: Text(detail, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  ),
+                  Align(alignment: Alignment.centerRight, child: actions),
+                ],
+              ),
+            );
+          }
+          return ListTile(
+            contentPadding: const EdgeInsetsDirectional.only(start: 14, end: 4),
+            title: title,
+            subtitle: Tooltip(message: detail, child: counts),
+            trailing: actions,
+          );
+        },
       ),
     );
   }
@@ -542,9 +589,9 @@ class _WindowsAppRoutingPageState extends ConsumerState<WindowsAppRoutingPage> {
         ),
         subtitle: selected && !active && config.isSelective ? Text(tr('Выбрано для VPN', 'Selected for VPN')) : null,
         leading: IconButton(
-          tooltip: tr('Убрать из избранного', 'Remove from favorites'),
-          icon: const Icon(Icons.push_pin_rounded, size: 20),
-          onPressed: busy ? null : () => removeApp(name),
+          tooltip: config.isPinned(name) ? tr('Открепить $name', 'Unpin $name') : tr('Закрепить $name', 'Pin $name'),
+          icon: Icon(config.isPinned(name) ? Icons.push_pin_rounded : Icons.push_pin_outlined, size: 20),
+          onPressed: busy ? null : () => save(current.pin(name)),
         ),
         trailing: Row(
           mainAxisSize: MainAxisSize.min,
@@ -569,9 +616,7 @@ class _WindowsAppRoutingPageState extends ConsumerState<WindowsAppRoutingPage> {
               onChanged: !canConnect
                   ? null
                   : (enabled) => save(
-                      enabled
-                          ? config.useApps([if (active) ...config.selected, name])
-                          : config.pinIfNeeded(name).select(name, false),
+                      enabled ? config.useApps([if (active) ...config.selected, name]) : config.select(name, false),
                       connect: enabled,
                       stopWhenEmpty: !enabled,
                     ),

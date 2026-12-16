@@ -16,6 +16,7 @@ class WindowsAppPicker extends StatefulWidget {
     super.key,
     required this.favorites,
     this.quick = false,
+    this.allowPins = true,
     this.initialPins = const [],
     this.allowEmpty = false,
     this.emptyHint,
@@ -28,6 +29,7 @@ class WindowsAppPicker extends StatefulWidget {
   });
 
   final bool quick;
+  final bool allowPins;
   final List<String> initialPins;
   final bool allowEmpty;
   final String? emptyHint;
@@ -48,6 +50,7 @@ class _WindowsAppPickerState extends State<WindowsAppPicker> {
   final search = TextEditingController();
   late final favorites = {for (final app in widget.favorites) app.toLowerCase(): app};
   late final selected = {for (final app in widget.initialApps) app.toLowerCase(): app};
+  late final initialKeys = widget.initialApps.map((name) => name.toLowerCase()).toSet();
   late final pins = WindowsAppRouting.uniqueApps(widget.initialPins);
   final added = <String, String>{};
   List<String> running = [];
@@ -142,14 +145,20 @@ class _WindowsAppPickerState extends State<WindowsAppPicker> {
     final query = input.toLowerCase();
     final manual = !editing && WindowsAppRouting.isExecutable(input);
     final existing = favorites.containsKey(query);
-    final canAdd = manual && !scanning && !existing && !selected.containsKey(query);
+    final canAdd =
+        manual &&
+        !scanning &&
+        !existing &&
+        !selected.containsKey(query) &&
+        !added.containsKey(query) &&
+        !running.any((app) => app.toLowerCase() == query);
     final candidates = editing
         ? WindowsAppRouting.uniqueApps([...widget.favorites, ...widget.initialApps])
         : WindowsAppRouting.uniqueApps([
             ...added.values,
-            if (widget.quick) ...[...widget.favorites, ...pins],
-            ...running,
             ...selected.values,
+            ...running,
+            if (widget.quick) ...[...widget.favorites, ...pins],
           ]).where((app) => widget.quick || !favorites.containsKey(app.toLowerCase())).toList();
     final pinsByKey = {for (final app in pins) app.toLowerCase(): app};
     final rank = {for (final (i, app) in pins.indexed) app.toLowerCase(): i};
@@ -157,8 +166,8 @@ class _WindowsAppPickerState extends State<WindowsAppPicker> {
       if (widget.quick) {
         final order = (rank[a.toLowerCase()] ?? pins.length).compareTo(rank[b.toLowerCase()] ?? pins.length);
         if (order != 0) return order;
-        final activeA = widget.initialApps.contains(a);
-        if (activeA != widget.initialApps.contains(b)) return activeA ? -1 : 1;
+        final activeA = initialKeys.contains(a.toLowerCase());
+        if (activeA != initialKeys.contains(b.toLowerCase())) return activeA ? -1 : 1;
       }
       final first = added.containsKey(a.toLowerCase());
       final second = added.containsKey(b.toLowerCase());
@@ -200,7 +209,7 @@ class _WindowsAppPickerState extends State<WindowsAppPicker> {
         }),
       );
 
-      if (!widget.quick) return tile;
+      if (!widget.quick || !widget.allowPins) return tile;
       final pinned = rank.containsKey(key);
       return Row(
         key: ValueKey('row-$key'),
@@ -259,7 +268,7 @@ class _WindowsAppPickerState extends State<WindowsAppPicker> {
                               ? (widget.initialName == null
                                     ? tr('Новый набор', 'New set')
                                     : tr('Изменить набор', 'Edit set'))
-                              : tr('Добавить в избранное', 'Add to favorites')),
+                              : tr('Закрепить программы', 'Pin apps')),
                       style: Theme.of(context).textTheme.titleLarge,
                     ),
                   ),
@@ -270,6 +279,14 @@ class _WindowsAppPickerState extends State<WindowsAppPicker> {
                   ),
                 ],
               ),
+              if (widget.hint != null && selected.keys.any(WindowsAppRouting.isBrowser))
+                Text(
+                  tr(
+                    'Весь выбранный браузер пойдёт через VPN, включая сайты вне списка.',
+                    'The selected browser will use VPN for all sites, including unlisted sites.',
+                  ),
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
               if (widget.hint != null)
                 Text(
                   selected.isEmpty && widget.emptyHint != null ? widget.emptyHint! : widget.hint!,
@@ -300,36 +317,46 @@ class _WindowsAppPickerState extends State<WindowsAppPicker> {
                           ActionChip(label: Text(suggestion), onPressed: () => setState(() => title.text = suggestion)),
                     ],
                   ),
-              ] else
-                Text(
-                  tr(
-                    'Правило действует для всех процессов с таким именем .exe. При ручном вводе важен регистр букв.',
-                    'Rules apply to all processes with this .exe name. Typed names are case-sensitive.',
-                  ),
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(color: colors.onSurfaceVariant),
+              ],
+              Text(
+                tr(
+                  'Одинаковые имена .exe объединяются, даже из разных папок.',
+                  'The same .exe name covers all installations, even in different folders.',
                 ),
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(color: colors.onSurfaceVariant),
+              ),
               const SizedBox(height: 12),
               TextField(
                 controller: search,
                 autofocus: !editing,
                 onChanged: (_) => setState(() {}),
-                onSubmitted: canAdd ? (_) => _addByName(input) : null,
+                onSubmitted: manual && !scanning && !selected.containsKey(query) && (!existing || widget.quick)
+                    ? (_) => _addByName(favorites[query] ?? input)
+                    : null,
                 decoration: InputDecoration(
                   isDense: true,
                   prefixIcon: const Icon(Icons.search_rounded),
+                  helperText: manual && canAdd
+                      ? tr('Сохранится введённый регистр', 'Letter case will be preserved')
+                      : null,
                   hintText: editing ? tr('Поиск', 'Search') : tr('Поиск или имя.exe', 'Search or enter app.exe'),
-                  suffixIcon: canAdd
-                      ? IconButton(
-                          tooltip: tr('Добавить по имени', 'Add by name'),
-                          icon: const Icon(Icons.add_rounded),
-                          onPressed: () => _addByName(input),
-                        )
-                      : input.isEmpty
+                  suffixIcon: search.text.isEmpty
                       ? null
-                      : IconButton(
-                          tooltip: tr('Очистить поиск', 'Clear search'),
-                          icon: const Icon(Icons.clear_rounded),
-                          onPressed: () => setState(search.clear),
+                      : Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (canAdd)
+                              IconButton(
+                                tooltip: tr('Добавить по имени', 'Add by name'),
+                                icon: const Icon(Icons.add_rounded),
+                                onPressed: () => _addByName(input),
+                              ),
+                            IconButton(
+                              tooltip: tr('Очистить поиск', 'Clear search'),
+                              icon: const Icon(Icons.clear_rounded),
+                              onPressed: () => setState(search.clear),
+                            ),
+                          ],
                         ),
                 ),
               ),
@@ -386,14 +413,14 @@ class _WindowsAppPickerState extends State<WindowsAppPicker> {
                           scanning
                               ? tr('Поиск приложений…', 'Looking for apps…')
                               : manual && existing
-                              ? tr('Уже в избранном', 'Already a favorite')
+                              ? tr('Уже закреплено', 'Already pinned')
                               : canAdd
                               ? tr('Нажмите + или Enter, чтобы добавить.', 'Press + or Enter to add.')
                               : tr('Нет подходящих приложений', 'No matching apps'),
                           textAlign: TextAlign.center,
                         ),
                       )
-                    : widget.quick
+                    : widget.quick && widget.allowPins
                     ? ReorderableListView.builder(
                         itemCount: visible.length,
                         buildDefaultDragHandles: false,
@@ -431,7 +458,7 @@ class _WindowsAppPickerState extends State<WindowsAppPicker> {
                         : null,
                     child: Text(
                       widget.quick
-                          ? (selected.isEmpty && widget.allowEmpty
+                          ? (selected.isEmpty && widget.allowEmpty && widget.initialApps.isNotEmpty
                                 ? tr('Отключить', 'Disable')
                                 : tr('Сохранить', 'Save'))
                           : editing

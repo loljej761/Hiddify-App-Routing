@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:hiddify/core/utils/preferences_utils.dart';
 import 'package:hiddify/features/windows_tools/router_dns.dart';
+import 'package:hiddify/features/windows_tools/site_groups.dart';
 import 'package:hiddify/hiddifycore/generated/v2/config/route_rule.pb.dart';
 
 enum WindowsAppRoutingMode { standard, selected, sites, except }
@@ -12,64 +13,118 @@ class WindowsAppRouting {
     this.mode = WindowsAppRoutingMode.standard,
     this.selected = const [],
     this.pinned = const [],
-    this.targets = const [],
+    this.groupedSites = const [],
+    this.linkedSites = const {},
+    List<String> targets = const [],
     this.savedSites = const [],
     this.directSites = const [],
-  });
+    List<String> savedDirectApps = const [],
+  }) : directApps = mode == WindowsAppRoutingMode.except ? targets : savedDirectApps,
+       activeVpnSites = mode == WindowsAppRoutingMode.sites || mode == WindowsAppRoutingMode.selected
+           ? targets
+           : const [];
 
   final WindowsAppRoutingMode mode;
   final List<String> selected;
   final List<String> pinned;
-  final List<String> targets;
+  final List<String> groupedSites;
+  final Map<String, List<String>> linkedSites;
+  List<String> get vpnDomains => groupRoutes(activeVpnSites, groupedSites, directSites, linked: linkedSites);
+  final List<String> activeVpnSites;
+  // Compatibility view for legacy records and the existing desktop adapter.
+  List<String> get targets => excluding ? directApps : activeVpnSites;
   final List<String> savedSites;
   final List<String> directSites;
-  int get exceptionCount => excluding ? targets.length + directSites.length : 0;
-  WindowsAppRouting exceptSites(List<String> names) {
-    final apps = excluding ? targets : const <String>[];
-    return WindowsAppRouting(
-      mode: apps.isEmpty && names.isEmpty ? WindowsAppRoutingMode.standard : WindowsAppRoutingMode.except,
-      selected: selected,
-      pinned: pinned,
-      targets: apps,
-      savedSites: sites,
-      directSites: names,
-    );
-  }
-
-  List<String> get sites => bySite ? targets : savedSites;
-  bool get combined => isSelective && bySite;
-  bool get custom => mode != WindowsAppRoutingMode.standard;
-  bool get bySite => mode == WindowsAppRoutingMode.sites || (isSelective && targets.isNotEmpty);
-  bool get excluding => mode == WindowsAppRoutingMode.except;
-
-  WindowsAppRouting scope(WindowsAppRoutingMode next, List<String> entries) {
-    if (next == WindowsAppRoutingMode.sites) {
-      if (entries.isEmpty) throw ArgumentError('Empty domain list');
-      final keepApps = isSelective && selected.isNotEmpty;
-      return WindowsAppRouting(
-        mode: keepApps ? WindowsAppRoutingMode.selected : WindowsAppRoutingMode.sites,
-        selected: selected,
-        pinned: pinned,
-        targets: entries,
-        directSites: directSites,
-        savedSites: entries,
-      );
-    }
+  final List<String> directApps;
+  List<String> get activeExceptions => excluding ? [...directApps, ...directSites] : const [];
+  int get exceptionCount => activeExceptions.length;
+  // The only boundary that converts saved Windows lists into active rules.
+  WindowsAppRouting _transition(
+    WindowsAppRoutingMode requested, {
+    List<String>? apps,
+    List<String>? vpn,
+    List<String>? bypass,
+    List<String>? domainsDirect,
+    bool? enableSites,
+    Iterable<String>? grouped,
+    Map<String, List<String>>? linked,
+  }) {
+    final chosen = apps ?? selected;
+    final saved = vpn ?? sites;
+    final excluded = bypass ?? directApps;
+    final direct = domainsDirect ?? directSites;
+    final includeSites = enableSites ?? bySite;
+    final next = switch (requested) {
+      WindowsAppRoutingMode.selected when chosen.isEmpty =>
+        includeSites && saved.isNotEmpty ? WindowsAppRoutingMode.sites : WindowsAppRoutingMode.standard,
+      WindowsAppRoutingMode.sites when saved.isEmpty => WindowsAppRoutingMode.standard,
+      WindowsAppRoutingMode.except when excluded.isEmpty && direct.isEmpty => WindowsAppRoutingMode.standard,
+      _ => requested,
+    };
     return WindowsAppRouting(
       mode: next,
-      selected: selected,
+      selected: chosen,
       pinned: pinned,
-      targets: entries,
-      directSites: directSites,
-      savedSites: sites,
+      savedSites: saved,
+      linkedSites: {
+        for (final entry in (linked ?? linkedSites).entries)
+          if (saved.contains(entry.key)) entry.key: entry.value,
+      },
+      groupedSites: (grouped ?? groupedSites).where(saved.contains).toSet().toList(),
+      savedDirectApps: excluded,
+      directSites: direct,
+      targets: switch (next) {
+        WindowsAppRoutingMode.except => excluded,
+        WindowsAppRoutingMode.sites => saved,
+        WindowsAppRoutingMode.selected when includeSites => saved,
+        _ => const [],
+      },
     );
   }
 
-  WindowsAppRouting pauseSites() => combined
-      ? WindowsAppRouting(mode: mode, selected: selected, pinned: pinned, directSites: directSites, savedSites: sites)
-      : bySite
-      ? withMode(WindowsAppRoutingMode.standard)
+  WindowsAppRouting editDomains({
+    required List<String> vpn,
+    required List<String> direct,
+    required bool excludingSites,
+    Iterable<String>? grouped,
+    Map<String, List<String>>? linked,
+  }) {
+    final next = excludingSites
+        ? WindowsAppRoutingMode.except
+        : vpn.isEmpty && !bySite
+        ? mode
+        : isSelective
+        ? WindowsAppRoutingMode.selected
+        : WindowsAppRoutingMode.sites;
+    return _transition(
+      next,
+      vpn: vpn,
+      domainsDirect: direct,
+      enableSites: vpn.isNotEmpty,
+      grouped: grouped,
+      linked: linked,
+    );
+  }
+
+  WindowsAppRouting exceptSites(List<String> names) => editDomains(vpn: sites, direct: names, excludingSites: true);
+
+  List<String> get sites => bySite ? activeVpnSites : savedSites;
+  bool get supportsPodkop => bySite || isSelective;
+  bool get combined => isSelective && bySite;
+  bool get custom => mode != WindowsAppRoutingMode.standard;
+  bool get bySite => mode == WindowsAppRoutingMode.sites || (isSelective && activeVpnSites.isNotEmpty);
+  bool get excluding => mode == WindowsAppRoutingMode.except;
+
+  WindowsAppRouting scope(WindowsAppRoutingMode next, List<String> entries) => switch (next) {
+    WindowsAppRoutingMode.except => _transition(next, bypass: uniqueApps(entries)),
+    WindowsAppRoutingMode.sites => editDomains(vpn: entries, direct: directSites, excludingSites: false),
+    WindowsAppRoutingMode.selected => useApps(entries),
+    WindowsAppRoutingMode.standard => withMode(next),
+  };
+  WindowsAppRouting pauseSites() => bySite
+      ? _transition(combined ? WindowsAppRoutingMode.selected : WindowsAppRoutingMode.standard, enableSites: false)
       : this;
+  WindowsAppRouting clearApps() => isSelective ? _transition(WindowsAppRoutingMode.selected, apps: const []) : this;
 
   static List<String> domains(String text) {
     final result = <String>{};
@@ -91,6 +146,18 @@ class WindowsAppRouting {
 
   // The core matches executable names. Never save a full path from the file picker.
   static final _executable = RegExp(r'^[^<>:"/\\|?*\x00-\x1f]+\.exe$', caseSensitive: false);
+  static bool isBrowser(String name) => const {
+    'chrome.exe',
+    'msedge.exe',
+    'firefox.exe',
+    'brave.exe',
+    'opera.exe',
+    'browser.exe',
+    'vivaldi.exe',
+    'librewolf.exe',
+    'zen.exe',
+  }.contains(name.toLowerCase());
+
   static bool isExecutable(String name) => name.length <= 255 && _executable.hasMatch(name);
 
   static List<String> uniqueApps(Iterable<String> apps) {
@@ -105,26 +172,35 @@ class WindowsAppRouting {
 
   List<String> favorites(List<String> login) => uniqueApps([...pinned, ...selected, ...login]);
 
-  WindowsAppRouting addFavorites(Iterable<String> apps) => WindowsAppRouting(
-    mode: mode,
+  // Edit membership without resolving an incomplete selection into a different mode.
+  WindowsAppRouting _membership({List<String>? apps, List<String>? pins}) => WindowsAppRouting(
+    mode: combined && apps != null && apps.isEmpty ? WindowsAppRoutingMode.sites : mode,
     targets: targets,
+    savedDirectApps: directApps,
     directSites: directSites,
     savedSites: sites,
-    selected: selected,
-    pinned: uniqueApps([...pinned, ...apps]),
+    selected: apps ?? selected,
+    pinned: pins ?? pinned,
+    groupedSites: groupedSites,
+    linkedSites: linkedSites,
   );
+
+  WindowsAppRouting withPins(Iterable<String> names) => _membership(pins: uniqueApps(names));
+
+  WindowsAppRouting addFavorites(Iterable<String> apps) => withPins([...pinned, ...apps]);
+
+  String encodePreset() => encode(includePins: false);
+
+  WindowsAppRouting applyPreset(String data) {
+    final saved = WindowsAppRouting.decode(data);
+    if (saved.needsSelection || (saved.bySite && saved.targets.isEmpty)) throw const FormatException();
+    return saved._membership(pins: pinned);
+  }
 
   WindowsAppRouting useApps(Iterable<String> apps) {
     final names = uniqueApps(apps);
     if (names.isEmpty) throw ArgumentError('Choose at least one executable');
-    return WindowsAppRouting(
-      mode: WindowsAppRoutingMode.selected,
-      selected: names,
-      targets: bySite ? targets : const [],
-      directSites: directSites,
-      savedSites: sites,
-      pinned: uniqueApps([...pinned, ...names]),
-    );
+    return _transition(WindowsAppRoutingMode.selected, apps: names);
   }
 
   // Editing or deleting a saved set must never apply a route or start the VPN.
@@ -154,72 +230,109 @@ class WindowsAppRouting {
     mapTo: jsonEncode,
   );
 
-  WindowsAppRouting forLogin(List<String> apps) => WindowsAppRouting(
-    mode: WindowsAppRoutingMode.selected,
-    selected: apps,
-    pinned: pinned,
-    targets: bySite ? targets : const [],
-    directSites: directSites,
-    savedSites: sites,
-  );
+  WindowsAppRouting forLogin(List<String> apps) => _transition(WindowsAppRoutingMode.selected, apps: uniqueApps(apps));
 
   static final preferences = PreferencesNotifier.create<WindowsAppRouting, String>(
     'windows-app-routing',
     const WindowsAppRouting(),
     mapFrom: WindowsAppRouting.decode,
-    mapTo: (value) => jsonEncode({
-      'mode': value.mode.name,
-      'selected': value.selected,
-      'pinned': value.pinned,
-      'targets': value.targets,
-      'sites': value.sites,
-      'directSites': value.directSites,
-    }),
+    beforeWrite: (prefs, key, next) async {
+      final original = prefs.get(key);
+      if (original == null) return true;
+      if (original is! String) return false;
+      final previous = tryDecode(original);
+      if (previous == null) return false;
+      if ((jsonDecode(original) as Map).containsKey('schema')) return true;
+      final migrated = previous.encode();
+      if (tryDecode(migrated)?.encode() != migrated) return false;
+      final backup = '$key-before-schema-1';
+      if (!await prefs.setString(backup, original)) return false;
+      return prefs.get(key) == original && prefs.get(backup) == original;
+    },
+    mapTo: (value) => value.encode(),
   );
 
+  String encode({bool includePins = true}) => jsonEncode({
+    'schema': 1,
+    'mode': mode.name,
+    'selected': selected,
+    if (includePins) 'pinned': pinned,
+    'targets': targets,
+    'sites': sites,
+    if (groupedSites.isNotEmpty) 'groupedSites': groupedSites,
+    if (linkedSites.isNotEmpty) 'linkedSites': linkedSites,
+    'directSites': directSites,
+    'directApps': directApps,
+  });
+  static WindowsAppRouting? tryDecode(String value) {
+    try {
+      return WindowsAppRouting.decode(value);
+    } on FormatException {
+      return null;
+    }
+  }
+
   factory WindowsAppRouting.decode(String data) {
-    final json = jsonDecode(data) as Map<String, dynamic>;
-    return WindowsAppRouting(
-      mode:
+    try {
+      final json = jsonDecode(data);
+      if (json is! Map || (json.containsKey('schema') && json['schema'] != 1)) throw const FormatException();
+      final mode =
           WindowsAppRoutingMode.values.where((e) => e.name == json['mode']).firstOrNull ??
-          WindowsAppRoutingMode.selected,
-      directSites: domains((json['directSites'] as List?)?.whereType<String>().join(' ') ?? ''),
-      savedSites: (json['sites'] as List?)?.whereType<String>().toList() ?? const [],
-      targets: (json['targets'] as List?)?.whereType<String>().toList() ?? const [],
-      selected: _readApps(json['selected']),
-      pinned: _readApps(json['pinned']),
-    );
+          (json['mode'] == 'all' ? WindowsAppRoutingMode.selected : throw const FormatException());
+      List<String> read(String k) {
+        final raw = json.containsKey(k) ? json[k] : const [];
+        if (raw is! List || raw.any((v) => v is! String)) throw const FormatException();
+        final strings = raw.cast<String>();
+        if (const {'directApps', 'selected', 'pinned'}.contains(k) && strings.any((v) => !isExecutable(v))) {
+          throw const FormatException();
+        }
+        return strings;
+      }
+
+      List<String> names(String k) => domains(read(k).join(' '));
+      final entries = mode == WindowsAppRoutingMode.except ? uniqueApps(read('targets')) : names('targets');
+      if (mode == WindowsAppRoutingMode.except && read('targets').any((v) => !isExecutable(v))) {
+        throw const FormatException();
+      }
+      final links = <String, List<String>>{};
+      final rawLinks = json['linkedSites'] ?? const {};
+      if (rawLinks is! Map) throw const FormatException();
+      final roots = names('sites').toSet();
+      for (final entry in rawLinks.entries) {
+        final list = entry.value;
+        if (!roots.contains(entry.key) || list is! List || list.any((v) => v is! String)) throw const FormatException();
+        final valid = domains(list.join(' '));
+        if (!listEquals(valid, list)) throw const FormatException();
+        links[entry.key as String] = valid;
+      }
+      return WindowsAppRouting(
+        mode: mode,
+        targets: entries,
+        savedDirectApps: _readApps(read('directApps')),
+        directSites: names('directSites'),
+        savedSites: names('sites'),
+        linkedSites: links,
+        groupedSites: names('groupedSites').where(siteGroups.containsKey).toList(),
+        selected: _readApps(read('selected')),
+        pinned: _readApps(read('pinned')),
+      );
+    } on FormatException {
+      throw const FormatException('Некорректный формат правил');
+    }
   }
 
   bool isSelected(String name) => selected.any((entry) => entry.toLowerCase() == name.toLowerCase());
 
   bool isPinned(String name) => pinned.any((entry) => entry.toLowerCase() == name.toLowerCase());
 
+  WindowsAppRouting resumeSelection() => _transition(WindowsAppRoutingMode.selected, enableSites: true);
+
   WindowsAppRouting withMode(WindowsAppRoutingMode value) =>
-      WindowsAppRouting(mode: value, selected: selected, pinned: pinned, directSites: directSites, savedSites: sites);
+      _transition(value, enableSites: value == WindowsAppRoutingMode.sites);
 
-  WindowsAppRouting select(String name, bool enabled) {
-    final names = _update(selected, name, enabled);
-    return WindowsAppRouting(
-      mode: combined && names.isEmpty ? WindowsAppRoutingMode.sites : mode,
-      targets: targets,
-      directSites: directSites,
-      savedSites: sites,
-      selected: names,
-      pinned: pinned,
-    );
-  }
+  WindowsAppRouting select(String name, bool enabled) => _membership(apps: _update(selected, name, enabled));
 
-  WindowsAppRouting pinIfNeeded(String name) => isPinned(name) ? this : pin(name);
-
-  WindowsAppRouting pin(String name) => WindowsAppRouting(
-    mode: mode,
-    targets: targets,
-    directSites: directSites,
-    savedSites: sites,
-    selected: selected,
-    pinned: _update(pinned, name, !isPinned(name)),
-  );
+  WindowsAppRouting pin(String name) => _membership(pins: _update(pinned, name, !isPinned(name)));
 
   static List<String> _update(List<String> list, String name, bool include) => [
     for (final entry in list)
@@ -267,10 +380,10 @@ class WindowsAppRouting {
         ),
       if (!macOS && excluding && directSites.isNotEmpty)
         Rule(name: 'Windows · direct sites', enabled: true, outbound: Outbound.direct, domainSuffixes: directSites),
-      if (!macOS && excluding && targets.isNotEmpty)
-        Rule(name: 'Windows · exceptions', enabled: true, outbound: Outbound.direct, processNames: targets)
+      if (!macOS && excluding && directApps.isNotEmpty)
+        Rule(name: 'Windows · exceptions', enabled: true, outbound: Outbound.direct, processNames: directApps)
       else if (!macOS && bySite)
-        Rule(name: 'Windows · sites', enabled: true, outbound: Outbound.proxy, domainSuffixes: targets),
+        Rule(name: 'Windows · sites', enabled: true, outbound: Outbound.proxy, domainSuffixes: vpnDomains),
       if (!macOS && isSelective && selected.isNotEmpty)
         Rule(name: _proxyRuleName, enabled: true, outbound: Outbound.proxy, processNames: selected),
       if (podkop && !excluding)

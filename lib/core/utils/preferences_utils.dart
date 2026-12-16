@@ -11,6 +11,7 @@ class PreferencesEntry<T, P> with InfraLogger {
     this.mapFrom,
     this.mapTo,
     this.validator,
+    this.beforeWrite,
   });
 
   final SharedPreferences preferences;
@@ -19,6 +20,7 @@ class PreferencesEntry<T, P> with InfraLogger {
   final T Function(P value)? mapFrom;
   final P Function(T value)? mapTo;
   final bool Function(T value)? validator;
+  final Future<bool> Function(SharedPreferences, String, T)? beforeWrite;
 
   T read() {
     try {
@@ -58,6 +60,7 @@ class PreferencesEntry<T, P> with InfraLogger {
         return false;
       }
 
+      if (beforeWrite != null && !await beforeWrite!(preferences, key, value)) return false;
       return switch (mapped) {
         final String value => await preferences.setString(key, value),
         final bool value => await preferences.setBool(key, value),
@@ -112,6 +115,7 @@ class PreferencesNotifier<T, P> extends StateNotifier<T> {
     bool Function(T value)? validator,
     T? overrideValue,
     List<T>? possibleValues,
+    Future<bool> Function(SharedPreferences, String, T)? beforeWrite,
   }) => StateNotifierProvider(
     (ref) => PreferencesNotifier._(
       ref: ref,
@@ -122,6 +126,7 @@ class PreferencesNotifier<T, P> extends StateNotifier<T> {
         mapFrom: mapFrom,
         mapTo: mapTo,
         validator: validator,
+        beforeWrite: beforeWrite,
       ),
       overrideValue: overrideValue,
       possibleValues: possibleValues,
